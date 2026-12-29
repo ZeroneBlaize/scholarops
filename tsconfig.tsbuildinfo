@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/lib/cfpengine.ts","./src/lib/manuscriptlinter.ts","./src/lib/registrydata.ts","./src/lib/submissionkit.ts","./src/lib/__tests__/scholarops.test.ts"],"version":"5.9.3"}

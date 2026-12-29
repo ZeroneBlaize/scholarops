@@ -1,15 +1,41 @@
 {
   "name": "scholarops",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Unified A-to-Z research, journal & conference workflow hub: 7 original modular ScholarOps skills, attributed upstream skill registry with backup/update checks, CFP & similar-venue radar CLI, and deterministic preflight gate runner.",
+  "description": "100% Zero-AI A-to-Z research, journal & conference workflow hub: 7 original modular ScholarOps skills, 46-entry attributed registry, CFP & fallback radar, desk-reject linter, CRediT/submission kit, #BetterPoster scorer & CLI.",
   "bin": {
     "scholarops": "./bin/scholarops.mjs"
   },
   "scripts": {
-    "test": "node --test tests/scholarops.test.mjs",
-    "verify": "npm test"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test:web": "vitest run src",
+    "test:cli": "node --test tests/scholarops.test.mjs",
+    "test": "npm run test:web && npm run test:cli",
+    "verify": "npm run typecheck && npm run lint && npm run test:web && npm run test:cli && npm run build"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.26.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "eslint": "^9.26.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.20",
+    "globals": "^16.1.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.32.1",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
   },
   "license": "MIT",
   "author": "Sahil Deshpande <zeroneblaize+github@gmail.com>"
