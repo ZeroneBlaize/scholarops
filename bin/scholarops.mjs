@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -97,14 +98,14 @@ function parseImportedVenues(filePath) {
     }));
   }
 
-  // Minimal zero-dependency YAML parser for ccf-deadlines / ai-deadlines style list entries
+  // Zero-dependency YAML parser handling both flat ai-deadlines and nested ccfddl/ccf-deadlines schemas
   const items = [];
   let cur = null;
   const flush = () => {
     if (cur && (cur.title || cur.name)) {
       const id = String(cur.title || cur.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
-      const dlMatch = String(cur.deadline || '').match(/^\d{4}-(\d{2})-/);
-      const month = dlMatch ? Number(dlMatch[1]) : 'rolling';
+      const dlMatch = String(cur.deadline || '').match(/(\d{4})-(\d{2})-/);
+      const month = dlMatch ? Number(dlMatch[2]) : 'rolling';
       const subRaw = String(cur.sub || cur.domain || 'cs').toLowerCase();
       const domain = /clim|earth|geo/.test(subRaw) ? 'climate' : /iot|hard|emb|eda/.test(subRaw) ? 'hardware' : 'cs';
       items.push({
@@ -131,18 +132,24 @@ function parseImportedVenues(filePath) {
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.replace(/\s+#.*$/, '');
     if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (/^\s*-\s+([a-zA-Z0-9_-]+):\s*(.*)$/.test(line)) {
+    // Start a new venue record ONLY on indent-0 list items so nested confs/timeline entries attach to current venue
+    const topItem = line.match(/^-\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (topItem) {
       flush();
-      const m = line.match(/^\s*-\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
       cur = {};
-      cur[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, '');
-    } else if (cur && /^\s+([a-zA-Z0-9_-]+):\s*(.*)$/.test(line)) {
-      const m = line.match(/^\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
-      const k = m[1].toLowerCase();
-      const val = m[2].trim().replace(/^["']|["']$/g, '');
-      if (k === 'ccf' || k === 'core') cur.rank = val;
-      else if (!cur[k]) cur[k] = val;
+      cur[topItem[1].toLowerCase()] = topItem[2].trim().replace(/^["']|["']$/g, '');
+      continue;
     }
+    if (!cur) continue;
+    const kv = line.match(/^\s+(?:-\s+)?([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    const k = kv[1].toLowerCase();
+    const val = kv[2].trim().replace(/^["']|["']$/g, '');
+    if (!val) continue;
+    if (k === 'ccf' || k === 'core') cur.rank = val;
+    else if (k === 'deadline' && /(\d{4})-(\d{2})-/.test(val)) cur.deadline = val;
+    else if (k === 'link' && !cur.link) cur.link = val;
+    else if (!cur[k]) cur[k] = val;
   }
   flush();
   return items;
@@ -179,13 +186,13 @@ function detectPreflightTools(workspaceDir) {
   const tamperExe = path.join(workspaceDir, '.venv', 'Scripts', 'tamperlint.exe');
   const tamperDir = path.join(workspaceDir, 'tamperlint', 'pyproject.toml');
   const specs = [
-    { id: 'figpreflight', cli: path.join(workspaceDir, 'figpreflight', 'cli', 'src', 'figpreflight', 'cli.py'), cmd: 'PYTHONPATH=figpreflight/cli/src python -m figpreflight.cli <fig.pdf>', url: 'https://zeroneblaize.github.io/figpreflight/' },
-    { id: 'tableproof', cli: path.join(workspaceDir, 'tableproof', 'bin', 'tableproof.mjs'), cmd: 'node tableproof/bin/tableproof.mjs audit paper.tex', url: 'https://zeroneblaize.github.io/tableproof/' },
-    { id: 'symbollint', cli: path.join(workspaceDir, 'symbollint', 'bin', 'symbollint.mjs'), cmd: 'node symbollint/bin/symbollint.mjs audit paper.tex', url: 'https://zeroneblaize.github.io/symbollint/' },
-    { id: 'reprogate', cli: path.join(workspaceDir, 'reprogate', 'bin', 'reprogate.mjs'), cmd: 'node reprogate/bin/reprogate.mjs check .', url: 'https://zeroneblaize.github.io/reprogate/' },
-    { id: 'rebuttalgrid', cli: path.join(workspaceDir, 'rebuttalgrid', 'bin', 'rebuttalgrid.mjs'), cmd: 'node rebuttalgrid/bin/rebuttalgrid.mjs audit reviews.json', url: 'https://zeroneblaize.github.io/rebuttalgrid/' },
-    { id: 'paperpack', cli: path.join(workspaceDir, 'paperpack', 'bin', 'paperpack.mjs'), cmd: 'node paperpack/bin/paperpack.mjs check paper.tex', url: 'https://zeroneblaize.github.io/paperpack/' },
-    { id: 'qartodlab', cli: path.join(workspaceDir, 'qartodlab', 'bin', 'qartodlab.mjs'), cmd: 'node qartodlab/bin/qartodlab.mjs check sensor.csv --fail-on fail', url: 'https://zeroneblaize.github.io/qartodlab/' },
+    { id: 'figpreflight', cli: path.join(workspaceDir, 'figpreflight', 'cli', 'src', 'figpreflight', 'cli.py'), cmd: 'PYTHONPATH=figpreflight/cli/src python -m figpreflight.cli check <fig.pdf>', url: 'https://zeroneblaize.github.io/figpreflight/' },
+    { id: 'tableproof', cli: path.join(workspaceDir, 'tableproof', 'bin', 'tableproof.mjs'), cmd: 'node tableproof/bin/tableproof.mjs check <paper.tex>', url: 'https://zeroneblaize.github.io/tableproof/' },
+    { id: 'symbollint', cli: path.join(workspaceDir, 'symbollint', 'bin', 'symbollint.mjs'), cmd: 'node symbollint/bin/symbollint.mjs check <paper.tex>', url: 'https://zeroneblaize.github.io/symbollint/' },
+    { id: 'reprogate', cli: path.join(workspaceDir, 'reprogate', 'bin', 'reprogate.mjs'), cmd: 'node reprogate/bin/reprogate.mjs audit <dir>', url: 'https://zeroneblaize.github.io/reprogate/' },
+    { id: 'rebuttalgrid', cli: path.join(workspaceDir, 'rebuttalgrid', 'bin', 'rebuttalgrid.mjs'), cmd: 'node rebuttalgrid/bin/rebuttalgrid.mjs audit <v1> <v2> <matrix.json>', url: 'https://zeroneblaize.github.io/rebuttalgrid/' },
+    { id: 'paperpack', cli: path.join(workspaceDir, 'paperpack', 'bin', 'paperpack.mjs'), cmd: 'node paperpack/bin/paperpack.mjs audit <paper.tex>', url: 'https://zeroneblaize.github.io/paperpack/' },
+    { id: 'qartodlab', cli: path.join(workspaceDir, 'qartodlab', 'bin', 'qartodlab.mjs'), cmd: 'node qartodlab/bin/qartodlab.mjs check <sensor.csv> --fail-on fail', url: 'https://zeroneblaize.github.io/qartodlab/' },
     { id: 'tamperlint', cli: fs.existsSync(tamperExe) ? tamperExe : tamperDir, cmd: 'tamperlint check --staged --fail-on high', url: null },
   ];
   return specs.map((s) => ({
@@ -243,6 +250,42 @@ function lintManuscript(text, { targetVenue = null, blind = false } = {}) {
   if (!/limitations?|data availability|ethics/i.test(text)) {
     findings.push({ ruleId: 'DESK-ORPHAN-001', severity: 'warn', line: 1, message: 'No Limitations, Data Availability, or Ethics section detected.' });
   }
+
+  // DESK-WORD-001: Abstract word budget check (> 300 words)
+  const absMatch = text.match(/\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/i);
+  if (absMatch) {
+    const absWords = absMatch[1].replace(/\\[a-zA-Z]+\*?(\{[^}]*\})?/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+    if (absWords > 300) {
+      findings.push({ ruleId: 'DESK-WORD-001', severity: 'warn', line: 1, message: `Abstract has ${absWords} words (> 300-word typical conference/journal budget).` });
+    }
+  }
+
+  // DESK-FIGREF-001: Unreferenced \label{fig:/tab:} and broken \ref{}
+  const labels = new Set();
+  for (const m of text.matchAll(/\\label\{([^}]+)\}/g)) labels.add(m[1].trim());
+  const refs = new Set();
+  for (const m of text.matchAll(/\\(?:auto|c|C|eq)?ref\{([^}]+)\}/g)) {
+    for (const part of m[1].split(',')) refs.add(part.trim());
+  }
+  for (const lbl of labels) {
+    if (/^(fig|tab):/i.test(lbl) && !refs.has(lbl)) {
+      findings.push({ ruleId: 'DESK-FIGREF-001', severity: 'warn', line: 1, message: `Unreferenced label "${lbl}" — every figure/table should be cited in body prose.` });
+    }
+  }
+  for (const r of refs) {
+    if (!labels.has(r) && !/\?/.test(r)) {
+      findings.push({ ruleId: 'DESK-FIGREF-001', severity: 'fail', line: 1, message: `Broken reference \\ref{${r}} — no matching \\label{${r}} found.` });
+    }
+  }
+
+  // DESK-AI-TELL-001: Zero-AI WP:AISIGNS cliché scan recommending humanizer pass
+  const aiTells = ['delve into', 'in the realm of', 'pivotal role', 'tapestry of', 'testament to', 'it is worth noting that', 'comprehensive overview'];
+  const lower = text.toLowerCase();
+  const hits = aiTells.filter((phrase) => lower.includes(phrase));
+  if (hits.length > 0) {
+    findings.push({ ruleId: 'DESK-AI-TELL-001', severity: 'warn', line: 1, message: `AI-tell prose phrase(s) found (${hits.join(', ')}) — run humanizer pass.` });
+  }
+
   return findings;
 }
 
@@ -286,6 +329,7 @@ if (!cmd || cmd === '--help' || cmd === '-h') {
     '  scholarops cfp [--domain cs|climate|hardware|interdisciplinary|all] [--similar <venue-id>] [--window-days 90] [--import <file.yml|json>] [--ics <out.ics>] [--format text|json]',
     '  scholarops preflight [--workspace <dir>] [--format text|json]',
     '  scholarops lint-tex <paper.tex|md> [--target <venue-id>] [--blind] [--format text|json] [--fail-on fail|warn|none]',
+    '  scholarops gate <dir> [--target <venue-id>] [--blind] [--out <scorecard.md>] [--workspace <dir>] [--format text|json]',
     '  scholarops scan-projects [--workspace <dir>] [--format text|json]',
     '  scholarops init-paper "<title>" [--venue <id>] [--out <file.json>]',
   ].join('\n'));
@@ -453,6 +497,85 @@ if (cmd === 'lint-tex') {
   if (failOn === 'fail' && failCount > 0) process.exit(1);
   if (failOn === 'warn' && findings.length > 0) process.exit(1);
   process.exit(0);
+}
+
+if (cmd === 'gate') {
+  const targetDir = path.resolve(args[1] || '.');
+  if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+    console.error('Error: target directory not found.');
+    process.exit(2);
+  }
+  const targetVenue = getFlag(args, '--target', null);
+  const blind = args.includes('--blind');
+  const outMd = getFlag(args, '--out', null);
+  const entries = fs.readdirSync(targetDir, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name);
+  const texFile = entries.find((f) => /\.tex$/i.test(f)) || entries.find((f) => /\.md$/i.test(f) && f.toLowerCase() !== 'readme.md') || null;
+  const csvFile = entries.find((f) => /\.csv$/i.test(f)) || null;
+  const tools = Object.fromEntries(detectPreflightTools(workspaceDir).map((t) => [t.id, t]));
+  const checks = [];
+
+  if (texFile) {
+    const texPath = path.join(targetDir, texFile);
+    const findings = lintManuscript(readTextClean(texPath), { targetVenue, blind });
+    const failCount = findings.filter((f) => f.severity === 'fail').length;
+    checks.push({ id: 'lint-tex', file: texFile, status: failCount > 0 ? 'FAIL' : findings.length > 0 ? 'WARN' : 'PASS', exitCode: failCount > 0 ? 1 : 0, findings: findings.length, summary: `${failCount} fail, ${findings.length - failCount} warn` });
+
+    for (const spec of [
+      { id: 'tableproof', sub: 'check', flag: '--fail-on' },
+      { id: 'symbollint', sub: 'check', flag: '--fail-on' },
+      { id: 'paperpack', sub: 'audit', flag: '--fail-on' },
+    ]) {
+      const t = tools[spec.id];
+      if (!t || !t.availableLocally) continue;
+      if (spec.id === 'symbollint' && !/\.tex$/i.test(texFile)) continue;
+      try {
+        execFileSync(process.execPath, [t.cli, spec.sub, texPath, spec.flag, 'fail'], { encoding: 'utf8', stdio: 'pipe' });
+        checks.push({ id: spec.id, file: texFile, status: 'PASS', exitCode: 0, findings: 0, summary: 'exit 0' });
+      } catch (err) {
+        checks.push({ id: spec.id, file: texFile, status: 'FAIL', exitCode: err.status ?? 1, findings: 1, summary: String(err.stdout || err.message || 'failed').split(/\r?\n/)[0].slice(0, 90) });
+      }
+    }
+  } else {
+    checks.push({ id: 'lint-tex', file: null, status: 'SKIP', exitCode: 0, findings: 0, summary: 'No .tex or manuscript .md found' });
+  }
+
+  if (tools.reprogate?.availableLocally) {
+    try {
+      execFileSync(process.execPath, [tools.reprogate.cli, 'audit', targetDir, '--fail-on', 'fail'], { encoding: 'utf8', stdio: 'pipe' });
+      checks.push({ id: 'reprogate', file: '.', status: 'PASS', exitCode: 0, findings: 0, summary: 'exit 0' });
+    } catch (err) {
+      checks.push({ id: 'reprogate', file: '.', status: 'FAIL', exitCode: err.status ?? 1, findings: 1, summary: String(err.stdout || err.message || 'failed').split(/\r?\n/)[0].slice(0, 90) });
+    }
+  }
+
+  if (csvFile && tools.qartodlab?.availableLocally) {
+    const csvPath = path.join(targetDir, csvFile);
+    try {
+      execFileSync(process.execPath, [tools.qartodlab.cli, 'check', csvPath, '--fail-on', 'fail'], { encoding: 'utf8', stdio: 'pipe' });
+      checks.push({ id: 'qartodlab', file: csvFile, status: 'PASS', exitCode: 0, findings: 0, summary: 'exit 0' });
+    } catch (err) {
+      checks.push({ id: 'qartodlab', file: csvFile, status: 'FAIL', exitCode: err.status ?? 1, findings: 1, summary: String(err.stdout || err.message || 'failed').split(/\r?\n/)[0].slice(0, 90) });
+    }
+  }
+
+  const anyFail = checks.some((c) => c.status === 'FAIL');
+  const verdict = anyFail ? 'FAIL' : 'PASS';
+  const mdLines = [
+    `# ScholarOps Preflight Scorecard — ${verdict}`,
+    '',
+    `- **Target Dir:** ${path.basename(targetDir)}`,
+    `- **Target Venue:** ${targetVenue || 'unspecified'} · **Double-Blind:** ${blind ? 'yes' : 'no'}`,
+    '',
+    '| Gate | File | Status | Summary |',
+    '| --- | --- | --- | --- |',
+    ...checks.map((c) => `| \`${c.id}\` | ${c.file || '—'} | **${c.status}** | ${c.summary.replace(/\|/g, '/')} |`),
+    '',
+  ];
+  if (outMd) fs.writeFileSync(path.resolve(outMd), mdLines.join('\n'), 'utf8');
+
+  if (format === 'json') console.log(JSON.stringify({ verdict, checks }, null, 2));
+  else console.log(mdLines.join('\n'));
+  process.exit(anyFail ? 1 : 0);
 }
 
 if (cmd === 'scan-projects') {

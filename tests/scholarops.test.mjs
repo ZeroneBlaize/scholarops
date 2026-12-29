@@ -233,3 +233,99 @@ test('CLI init-paper creates full A-to-I lifecycle JSON with fallback venues', (
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('CLI cfp --import parses nested ccfddl/ccf-deadlines YAML cleanly without splitting on confs/timeline', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-ccf-'));
+  const ymlPath = path.join(tmp, 'ccf-nested.yml');
+  fs.writeFileSync(ymlPath, [
+    '- title: NeurIPS-Test',
+    '  description: Test Neural Systems Venue',
+    '  sub: AI',
+    '  rank:',
+    '    ccf: A',
+    '    core: A*',
+    '  confs:',
+    '    - year: 2026',
+    '      link: https://neurips.cc',
+    '      timeline:',
+    '        - deadline: "2026-05-15 23:59:59"',
+  ].join('\n'));
+  try {
+    const res = JSON.parse(runCli(['cfp', '--import', ymlPath, '--format', 'json']));
+    assert.equal(res.importedCount, 1);
+    const v = res.venues.find((x) => x.id === 'neurips-test');
+    assert.ok(v);
+    assert.equal(v.typicalDeadlineMonth, 5);
+    assert.match(v.tier, /A\*/);
+    assert.match(v.cfpNote, /neurips\.cc/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI preflight uses exact verified sibling CLI subcommands', () => {
+  const res = JSON.parse(runCli(['preflight', '--format', 'json']));
+  const byId = Object.fromEntries(res.tools.map((t) => [t.id, t.cmd]));
+  assert.match(byId.figpreflight, /check <fig\.pdf>/);
+  assert.match(byId.tableproof, /check <paper\.tex>/);
+  assert.match(byId.symbollint, /check <paper\.tex>/);
+  assert.match(byId.reprogate, /audit <dir>/);
+  assert.match(byId.rebuttalgrid, /audit <v1> <v2> <matrix\.json>/);
+  assert.match(byId.paperpack, /audit <paper\.tex>/);
+  assert.match(byId.qartodlab, /check <sensor\.csv>/);
+});
+
+test('CLI lint-tex catches DESK-FIGREF-001, DESK-AI-TELL-001, and DESK-WORD-001', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-lint2-'));
+  const texPath = path.join(tmp, 'draft.tex');
+  const longAbstract = Array.from({ length: 320 }, () => 'word').join(' ');
+  fs.writeFileSync(texPath, [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    `\\begin{abstract}${longAbstract}\\end{abstract}`,
+    'We delve into a tapestry of methods. See Fig.~\\ref{fig:missing}.',
+    '\\label{fig:unused}',
+    '\\section{Limitations}Scope noted.',
+    '\\end{document}',
+  ].join('\n'));
+  try {
+    const res = JSON.parse(runCli(['lint-tex', texPath, '--format', 'json', '--fail-on', 'none']));
+    const ids = res.findings.map((f) => f.ruleId);
+    assert.ok(ids.includes('DESK-WORD-001'));
+    assert.ok(ids.includes('DESK-FIGREF-001'));
+    assert.ok(ids.includes('DESK-AI-TELL-001'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI gate runs unified scorecard end-to-end on a paper directory', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-gate-'));
+  const texPath = path.join(tmp, 'paper.tex');
+  const mdPath = path.join(tmp, 'scorecard.md');
+  fs.writeFileSync(texPath, [
+    '\\documentclass{article}',
+    '\\author{Anonymous Authors}',
+    '\\begin{document}',
+    '\\begin{abstract}Short clean abstract.\\end{abstract}',
+    '\\section{Limitations}Scope noted.',
+    '\\end{document}',
+  ].join('\n'));
+  try {
+    const out = execFileSync(process.execPath, [CLI, 'gate', tmp, '--blind', '--out', mdPath, '--format', 'json'], { encoding: 'utf8' });
+    const parsed = JSON.parse(out);
+    assert.ok(Array.isArray(parsed.checks));
+    assert.ok(parsed.checks.some((c) => c.id === 'lint-tex'));
+    assert.ok(fs.existsSync(mdPath));
+    assert.match(fs.readFileSync(mdPath, 'utf8'), /# ScholarOps Preflight Scorecard/);
+  } catch (err) {
+    // Even if sibling reprogate flags missing README/LICENSE in temp dir, scorecard must still be emitted cleanly
+    const parsed = JSON.parse(err.stdout);
+    assert.ok(Array.isArray(parsed.checks));
+    assert.ok(parsed.checks.some((c) => c.id === 'lint-tex' && c.status === 'PASS'));
+    assert.ok(fs.existsSync(mdPath));
+    assert.match(fs.readFileSync(mdPath, 'utf8'), /# ScholarOps Preflight Scorecard/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
