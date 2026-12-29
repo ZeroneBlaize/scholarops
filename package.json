@@ -1,0 +1,16 @@
+{
+  "name": "scholarops",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Unified A-to-Z research, journal & conference workflow hub: 7 original modular ScholarOps skills, attributed upstream skill registry with backup/update checks, CFP & similar-venue radar CLI, and deterministic preflight gate runner.",
+  "bin": {
+    "scholarops": "./bin/scholarops.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/scholarops.test.mjs",
+    "verify": "npm test"
+  },
+  "license": "MIT",
+  "author": "Sahil Deshpande <zeroneblaize+github@gmail.com>"
+}

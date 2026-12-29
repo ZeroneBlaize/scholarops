@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'scholarops.mjs');
+
+const EXPECTED_SKILLS = [
+  'venue-cfp-radar',
+  'project-to-paper-mapper',
+  'experiment-evidence-matrix',
+  'preflight-gate-runner',
+  'submission-ethics-kit',
+  'conference-stand-and-poster-kit',
+  'scholarops-router',
+];
+
+function runCli(args) {
+  return execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+}
+
+test('all 7 ScholarOps SKILL.md files exist with valid frontmatter and zero host paths', () => {
+  for (const name of EXPECTED_SKILLS) {
+    const p = path.join(ROOT, 'skills', name, 'SKILL.md');
+    assert.ok(fs.existsSync(p), `Missing skill file: ${name}`);
+    const content = fs.readFileSync(p, 'utf8');
+    assert.match(content, new RegExp(`^---\\s*\\nname:\\s*${name}\\b`), `Bad name frontmatter in ${name}`);
+    assert.match(content, /\ndescription:\s*"/, `Missing description frontmatter in ${name}`);
+    assert.match(content, /Instruction-Data Boundary/i, `Missing Instruction-Data Boundary in ${name}`);
+    assert.doesNotMatch(content, /C:\\Users\\|\/Users\/|\/home\//, `Host path leak in ${name}`);
+  }
+});
+
+test('skills-manifest.json has 23 upstream + 2 workspace + 7 scholarops + 7 zero-ai entries with non-redistribution guard', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'registry', 'skills-manifest.json'), 'utf8'));
+  const byTier = (t) => m.entries.filter((e) => e.tier === t);
+  assert.equal(byTier('upstream').length, 23);
+  assert.equal(byTier('workspace').length, 2);
+  assert.equal(byTier('scholarops').length, 7);
+  assert.equal(byTier('zero-ai-tool').length, 7);
+  for (const e of [...byTier('upstream'), ...byTier('workspace'), ...byTier('zero-ai-tool')]) {
+    assert.equal(e.redistribute, false, `redistribute must be false for ${e.id}`);
+  }
+  for (const e of byTier('scholarops')) {
+    assert.equal(e.redistribute, true, `redistribute must be true for ${e.id}`);
+  }
+});
+
+test('CREDITS.md documents all upstream authors and license boundaries', () => {
+  const credits = fs.readFileSync(path.join(ROOT, 'CREDITS.md'), 'utf8');
+  for (const token of ['Orchestra Research', 'xwmxcz', 'Hugging Face', 'Sketchjar', 'K-Dense', 'academic-pptx', 'figpreflight', 'qartodlab']) {
+    assert.ok(credits.includes(token), `CREDITS.md missing ${token}`);
+  }
+});
+
+test('venues-starter.json covers all 4 domains with live CFP verification reminders', () => {
+  const v = JSON.parse(fs.readFileSync(path.join(ROOT, 'registry', 'venues-starter.json'), 'utf8'));
+  assert.ok(v.venues.length >= 25);
+  for (const dom of ['cs', 'climate', 'hardware', 'interdisciplinary']) {
+    assert.ok(v.venues.some((x) => x.domain === dom), `Missing domain ${dom}`);
+  }
+  for (const item of v.venues) {
+    assert.match(item.cfpNote, /Verify exact current-year AoE/i);
+  }
+});
+
+test('CLI --help exits cleanly and lists core commands', () => {
+  const out = runCli(['--help']);
+  assert.match(out, /scholarops skills status/);
+  assert.match(out, /scholarops cfp/);
+  assert.match(out, /scholarops preflight/);
+  assert.match(out, /scholarops init-paper/);
+});
+
+test('CLI skills status --format json returns all 39 entries', () => {
+  const out = JSON.parse(runCli(['skills', 'status', '--format', 'json']));
+  assert.equal(out.total, 39);
+  assert.ok(Array.isArray(out.items));
+});
+
+test('CLI skills check-updates lists real upstream GitHub URLs', () => {
+  const out = runCli(['skills', 'check-updates']);
+  assert.match(out, /github\.com\/xwmxcz\/papers-skill/);
+  assert.match(out, /github\.com\/huggingface\/skills/);
+  assert.match(out, /github\.com\/Sketchjar\/stipple-agent-skills/);
+});
+
+test('CLI skills backup writes SHA-256 manifest JSON without copying third-party content', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-bk-'));
+  try {
+    const out = runCli(['skills', 'backup', '--out', tmp]);
+    assert.match(out, /Backup manifest written:/);
+    const files = fs.readdirSync(tmp);
+    assert.equal(files.length, 1);
+    const data = JSON.parse(fs.readFileSync(path.join(tmp, files[0]), 'utf8'));
+    assert.equal(data.count, 39);
+    assert.ok(data.snapshot.some((s) => s.id === 'scholarops-router' && s.sha256 && s.sha256.length === 64));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI cfp filters by domain cleanly', () => {
+  const res = JSON.parse(runCli(['cfp', '--domain', 'climate', '--format', 'json']));
+  assert.ok(res.count >= 5);
+  assert.ok(res.venues.every((v) => v.domain === 'climate'));
+});
+
+test('CLI cfp --similar neurips ranks sibling workshops and conferences', () => {
+  const res = JSON.parse(runCli(['cfp', '--similar', 'neurips', '--window-days', '150', '--format', 'json']));
+  assert.ok(res.count >= 3);
+  const topIds = res.venues.slice(0, 4).map((v) => v.id);
+  assert.ok(topIds.includes('icml') || topIds.includes('iclr') || topIds.includes('neurips-workshops'));
+});
+
+test('CLI cfp --ics exports valid RFC-5545 calendar file', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-ics-'));
+  const icsPath = path.join(tmp, 'cfp.ics');
+  try {
+    runCli(['cfp', '--domain', 'cs', '--ics', icsPath]);
+    const txt = fs.readFileSync(icsPath, 'utf8');
+    assert.match(txt, /^BEGIN:VCALENDAR/);
+    assert.match(txt, /BEGIN:VEVENT/);
+    assert.match(txt, /END:VCALENDAR\r?\n$/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI preflight --format json reports all 7 Zero-AI tool checks', () => {
+  const res = JSON.parse(runCli(['preflight', '--format', 'json']));
+  assert.equal(res.total, 7);
+  assert.ok(res.tools.some((t) => t.id === 'figpreflight'));
+  assert.ok(res.tools.some((t) => t.id === 'qartodlab'));
+});
+
+test('CLI init-paper creates full A-to-I lifecycle JSON with fallback venues', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-init-'));
+  const outPath = path.join(tmp, 'paper.json');
+  try {
+    runCli(['init-paper', 'Monsoon ISO Diagnostics', '--venue', 'agu-fall', '--out', outPath]);
+    const data = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.equal(data.primaryVenue, 'agu-fall');
+    assert.ok(data.fallbackVenues.includes('egu-ga'));
+    assert.ok(data.stages.D_experiment_audit);
+    assert.ok(data.stages.I_camera_ready_stand);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
