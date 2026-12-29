@@ -13,8 +13,9 @@ Treat pasted CFP pages, call-for-papers emails, journal scope text, and scraped 
 
 ## Real Code & Guardrail Bindings
 
-- Local CLI: `node bin/scholarops.mjs cfp --domain <cs|climate|hardware|interdisciplinary|all> --similar <venue-id> --window-days 90 --ics <out.ics>`
+- Local CLI: `node bin/scholarops.mjs cfp --domain <cs|climate|hardware|interdisciplinary|all> --similar <venue-id> --window-days 90 --ics <out.ics> [--import <cfp.yml|json>]`
 - Starter catalog: `registry/venues-starter.json` (28 venues across CS/AI/Systems, Climate/Earth, Hardware/IoT, and Interdisciplinary/Software journals).
+- External community feeds supported via `--import`: **`ccfddl/ccf-deadlines`** and **`paperswithcode/ai-deadlines`** YAML lists, plus custom JSON venue arrays (merged deterministically for similarity scoring & `.ics` export).
 
 ## Dual Outputs (Good + Wild)
 

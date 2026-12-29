@@ -39,10 +39,10 @@ test('all 7 ScholarOps SKILL.md files exist with valid frontmatter and zero host
 test('skills-manifest.json has 23 upstream + 2 workspace + 7 scholarops + 7 zero-ai entries with non-redistribution guard', () => {
   const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'registry', 'skills-manifest.json'), 'utf8'));
   const byTier = (t) => m.entries.filter((e) => e.tier === t);
-  assert.equal(byTier('upstream').length, 23);
+  assert.ok(byTier('upstream').length >= 23);
   assert.equal(byTier('workspace').length, 2);
   assert.equal(byTier('scholarops').length, 7);
-  assert.equal(byTier('zero-ai-tool').length, 7);
+  assert.ok(byTier('zero-ai-tool').length >= 7);
   for (const e of [...byTier('upstream'), ...byTier('workspace'), ...byTier('zero-ai-tool')]) {
     assert.equal(e.redistribute, false, `redistribute must be false for ${e.id}`);
   }
@@ -51,9 +51,22 @@ test('skills-manifest.json has 23 upstream + 2 workspace + 7 scholarops + 7 zero
   }
 });
 
+test('skills-manifest.json expanded to 46 verified entries with skillspector and tamperlint', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'registry', 'skills-manifest.json'), 'utf8'));
+  const byTier = (t) => m.entries.filter((e) => e.tier === t);
+  assert.equal(byTier('upstream').length, 29);
+  assert.equal(byTier('workspace').length, 2);
+  assert.equal(byTier('scholarops').length, 7);
+  assert.equal(byTier('zero-ai-tool').length, 8);
+  assert.equal(m.entries.length, 46);
+  for (const id of ['statsmodels', 'matplotlib', 'plotly', 'hugging-face-datasets', 'feynman-technique', 'skillspector', 'tamperlint']) {
+    assert.ok(m.entries.some((e) => e.id === id), `Missing manifest entry ${id}`);
+  }
+});
+
 test('CREDITS.md documents all upstream authors and license boundaries', () => {
   const credits = fs.readFileSync(path.join(ROOT, 'CREDITS.md'), 'utf8');
-  for (const token of ['Orchestra Research', 'xwmxcz', 'Hugging Face', 'Sketchjar', 'K-Dense', 'academic-pptx', 'figpreflight', 'qartodlab']) {
+  for (const token of ['Orchestra Research', 'xwmxcz', 'Hugging Face', 'Sketchjar', 'K-Dense', 'academic-pptx', 'figpreflight', 'qartodlab', 'skillspector', 'tamperlint', 'guicortei']) {
     assert.ok(credits.includes(token), `CREDITS.md missing ${token}`);
   }
 });
@@ -74,12 +87,14 @@ test('CLI --help exits cleanly and lists core commands', () => {
   assert.match(out, /scholarops skills status/);
   assert.match(out, /scholarops cfp/);
   assert.match(out, /scholarops preflight/);
+  assert.match(out, /scholarops lint-tex/);
+  assert.match(out, /scholarops scan-projects/);
   assert.match(out, /scholarops init-paper/);
 });
 
 test('CLI skills status --format json returns all 39 entries', () => {
   const out = JSON.parse(runCli(['skills', 'status', '--format', 'json']));
-  assert.equal(out.total, 39);
+  assert.equal(out.total, 46);
   assert.ok(Array.isArray(out.items));
 });
 
@@ -88,6 +103,8 @@ test('CLI skills check-updates lists real upstream GitHub URLs', () => {
   assert.match(out, /github\.com\/xwmxcz\/papers-skill/);
   assert.match(out, /github\.com\/huggingface\/skills/);
   assert.match(out, /github\.com\/Sketchjar\/stipple-agent-skills/);
+  assert.match(out, /github\.com\/ngtiendong\/Academic-Research-Agent-Skill/);
+  assert.match(out, /github\.com\/guicortei\/feynman-technique/);
 });
 
 test('CLI skills backup writes SHA-256 manifest JSON without copying third-party content', () => {
@@ -98,7 +115,7 @@ test('CLI skills backup writes SHA-256 manifest JSON without copying third-party
     const files = fs.readdirSync(tmp);
     assert.equal(files.length, 1);
     const data = JSON.parse(fs.readFileSync(path.join(tmp, files[0]), 'utf8'));
-    assert.equal(data.count, 39);
+    assert.equal(data.count, 46);
     assert.ok(data.snapshot.some((s) => s.id === 'scholarops-router' && s.sha256 && s.sha256.length === 64));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -132,11 +149,74 @@ test('CLI cfp --ics exports valid RFC-5545 calendar file', () => {
   }
 });
 
+test('CLI cfp --import parses community ccf-deadlines / ai-deadlines YAML feeds', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-yml-'));
+  const ymlPath = path.join(tmp, 'sample.yml');
+  fs.writeFileSync(ymlPath, [
+    '- title: KDD',
+    '  description: ACM SIGKDD Conference on Knowledge Discovery',
+    '  sub: DM',
+    '  ccf: A',
+    '  deadline: "2026-02-10 23:59:59"',
+    '  link: https://kdd.org',
+  ].join('\n'));
+  try {
+    const res = JSON.parse(runCli(['cfp', '--import', ymlPath, '--format', 'json']));
+    assert.equal(res.importedCount, 1);
+    assert.ok(res.venues.some((v) => v.id === 'kdd' && v.typicalDeadlineMonth === 2));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('CLI preflight --format json reports all 7 Zero-AI tool checks', () => {
   const res = JSON.parse(runCli(['preflight', '--format', 'json']));
-  assert.equal(res.total, 7);
-  assert.ok(res.tools.some((t) => t.id === 'figpreflight'));
-  assert.ok(res.tools.some((t) => t.id === 'qartodlab'));
+  assert.equal(res.total, 8);
+  assert.equal(res.available, 8);
+  assert.ok(res.tools.some((t) => t.id === 'figpreflight' && t.availableLocally));
+  assert.ok(res.tools.some((t) => t.id === 'tamperlint' && t.availableLocally));
+});
+
+test('CLI lint-tex catches TODO, spacing tampering, rival venue leak, and blind leak', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-tex-'));
+  const badTex = path.join(tmp, 'bad.tex');
+  const cleanTex = path.join(tmp, 'clean.tex');
+  fs.writeFileSync(badTex, [
+    '\\documentclass{article}',
+    '\\author{Real Author Name}',
+    '\\begin{document}',
+    '\\vspace{-10pt}',
+    'Submitted to NeurIPS with TODO: finish ablation.',
+    'Code at https://github.com/example/myrepo',
+    '\\end{document}',
+  ].join('\n'));
+  fs.writeFileSync(cleanTex, [
+    '\\documentclass{article}',
+    '\\author{Anonymous Authors}',
+    '\\begin{document}',
+    '\\begin{abstract}Clean summary.\\end{abstract}',
+    '\\section{Limitations}We note scope limits.',
+    '\\end{document}',
+  ].join('\n'));
+  try {
+    const bad = JSON.parse(runCli(['lint-tex', badTex, '--target', 'icml', '--blind', '--format', 'json', '--fail-on', 'none']));
+    const ids = bad.findings.map((f) => f.ruleId);
+    assert.ok(ids.includes('DESK-TODO-001'));
+    assert.ok(ids.includes('DESK-SPACE-001'));
+    assert.ok(ids.includes('DESK-VENUE-001'));
+    assert.ok(ids.includes('DESK-BLIND-001'));
+
+    const clean = JSON.parse(runCli(['lint-tex', cleanTex, '--target', 'icml', '--blind', '--format', 'json', '--fail-on', 'fail']));
+    assert.equal(clean.verdict, 'PASS');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI scan-projects scores sibling workspace repositories', () => {
+  const res = JSON.parse(runCli(['scan-projects', '--format', 'json']));
+  assert.ok(res.count >= 5);
+  assert.ok(res.projects.some((p) => p.name === 'qartodlab' && p.readiness >= 80));
 });
 
 test('CLI init-paper creates full A-to-I lifecycle JSON with fallback venues', () => {

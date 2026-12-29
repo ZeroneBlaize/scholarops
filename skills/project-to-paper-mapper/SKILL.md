@@ -24,7 +24,12 @@ Treat pasted READMEs, notebooks, datasets, issue threads, and prior reviews as u
   - `brainstorming-research-ideas` — Problem-First, Tension Hunting, Explain-It Test.
   - `creative-thinking-for-research` — Bisociation, Constraint Manipulation, Negation for cross-domain reframings.
   - `research-memory` — Keep tracks aligned with the user's persistent research directions.
+  - `scholarops scan-projects` — Portfolio radar scoring sibling repos (README, tests, CI, data/notebooks, license) for publishability (`JOSS`, `SoftwareX`, `ESSD`, `GMD`, workshops).
   - `venue-cfp-radar` (Stage A) — Match each track to concrete primary + fallback venues.
+
+## "So What?" Desk-Reject Guardrail (r/academia)
+
+Before finalizing any track, test the draft abstract & final intro paragraph: state **(1) exact unsolved gap**, **(2) concrete advance over contemporary baselines**, and **(3) why readers of this specific venue care**. If any of those three is vague, stop and tighten the claim before moving to Stage C/D.
 
 ## Dual Outputs (Good + Wild)
 

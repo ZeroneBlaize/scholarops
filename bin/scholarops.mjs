@@ -9,8 +9,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+function readTextClean(filePath) {
+  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+}
+
 function readJsonClean(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+  return JSON.parse(readTextClean(filePath));
 }
 
 function getFlag(args, name, fallback = null) {
@@ -67,6 +71,83 @@ function circularMonthDistance(a, b) {
   return Math.min(diff, 12 - diff);
 }
 
+/**
+ * Parses imported JSON venue arrays or community ccfddl/ccf-deadlines & ai-deadlines YAML feeds.
+ */
+function parseImportedVenues(filePath) {
+  const raw = readTextClean(filePath).trim();
+  if (!raw) return [];
+  if (raw.startsWith('[') || raw.startsWith('{')) {
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : (parsed.venues || []);
+    return list.map((v, i) => ({
+      id: String(v.id || v.title || `custom-${i + 1}`).toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+      name: String(v.name || v.title || `Custom Venue ${i + 1}`),
+      kind: v.kind || 'conference',
+      domain: v.domain || 'cs',
+      tier: v.tier || 'Imported',
+      typicalDeadlineMonth: v.typicalDeadlineMonth ?? 'rolling',
+      typicalNoticeMonth: v.typicalNoticeMonth ?? null,
+      blindPolicy: v.blindPolicy || 'double-blind',
+      pageLimit: v.pageLimit || 'check CFP',
+      apcModel: v.apcModel || 'free',
+      tags: Array.isArray(v.tags) ? v.tags : ['imported'],
+      similarIds: Array.isArray(v.similarIds) ? v.similarIds : [],
+      cfpNote: v.link ? `Verify exact current-year AoE date on official CFP page (${v.link}).` : 'Verify exact current-year AoE date on official CFP page.',
+    }));
+  }
+
+  // Minimal zero-dependency YAML parser for ccf-deadlines / ai-deadlines style list entries
+  const items = [];
+  let cur = null;
+  const flush = () => {
+    if (cur && (cur.title || cur.name)) {
+      const id = String(cur.title || cur.name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+      const dlMatch = String(cur.deadline || '').match(/^\d{4}-(\d{2})-/);
+      const month = dlMatch ? Number(dlMatch[1]) : 'rolling';
+      const subRaw = String(cur.sub || cur.domain || 'cs').toLowerCase();
+      const domain = /clim|earth|geo/.test(subRaw) ? 'climate' : /iot|hard|emb|eda/.test(subRaw) ? 'hardware' : 'cs';
+      items.push({
+        id: id || `imp-${items.length + 1}`,
+        name: String(cur.description || cur.name || cur.title),
+        kind: 'conference',
+        domain,
+        tier: cur.rank ? `Imported (${cur.rank})` : 'Imported',
+        typicalDeadlineMonth: month,
+        typicalNoticeMonth: null,
+        blindPolicy: 'double-blind',
+        pageLimit: 'check CFP',
+        apcModel: 'free',
+        tags: ['imported', subRaw],
+        similarIds: [],
+        cfpNote: cur.link
+          ? `Verify exact current-year AoE date on official CFP page (${cur.link}).`
+          : 'Verify exact current-year AoE date on official CFP page.',
+      });
+    }
+    cur = null;
+  };
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+#.*$/, '');
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (/^\s*-\s+([a-zA-Z0-9_-]+):\s*(.*)$/.test(line)) {
+      flush();
+      const m = line.match(/^\s*-\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+      cur = {};
+      cur[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, '');
+    } else if (cur && /^\s+([a-zA-Z0-9_-]+):\s*(.*)$/.test(line)) {
+      const m = line.match(/^\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+      const k = m[1].toLowerCase();
+      const val = m[2].trim().replace(/^["']|["']$/g, '');
+      if (k === 'ccf' || k === 'core') cur.rank = val;
+      else if (!cur[k]) cur[k] = val;
+    }
+  }
+  flush();
+  return items;
+}
+
 function buildIcs(venues) {
   const year = new Date().getUTCFullYear();
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -95,19 +176,100 @@ function buildIcs(venues) {
 }
 
 function detectPreflightTools(workspaceDir) {
+  const tamperExe = path.join(workspaceDir, '.venv', 'Scripts', 'tamperlint.exe');
+  const tamperDir = path.join(workspaceDir, 'tamperlint', 'pyproject.toml');
   const specs = [
-    { id: 'figpreflight', cli: path.join(workspaceDir, 'figpreflight', 'cli', 'figpreflight.py'), cmd: 'python figpreflight/cli/figpreflight.py <fig.pdf>', url: 'https://zeroneblaize.github.io/figpreflight/' },
+    { id: 'figpreflight', cli: path.join(workspaceDir, 'figpreflight', 'cli', 'src', 'figpreflight', 'cli.py'), cmd: 'PYTHONPATH=figpreflight/cli/src python -m figpreflight.cli <fig.pdf>', url: 'https://zeroneblaize.github.io/figpreflight/' },
     { id: 'tableproof', cli: path.join(workspaceDir, 'tableproof', 'bin', 'tableproof.mjs'), cmd: 'node tableproof/bin/tableproof.mjs audit paper.tex', url: 'https://zeroneblaize.github.io/tableproof/' },
     { id: 'symbollint', cli: path.join(workspaceDir, 'symbollint', 'bin', 'symbollint.mjs'), cmd: 'node symbollint/bin/symbollint.mjs audit paper.tex', url: 'https://zeroneblaize.github.io/symbollint/' },
     { id: 'reprogate', cli: path.join(workspaceDir, 'reprogate', 'bin', 'reprogate.mjs'), cmd: 'node reprogate/bin/reprogate.mjs check .', url: 'https://zeroneblaize.github.io/reprogate/' },
     { id: 'rebuttalgrid', cli: path.join(workspaceDir, 'rebuttalgrid', 'bin', 'rebuttalgrid.mjs'), cmd: 'node rebuttalgrid/bin/rebuttalgrid.mjs audit reviews.json', url: 'https://zeroneblaize.github.io/rebuttalgrid/' },
     { id: 'paperpack', cli: path.join(workspaceDir, 'paperpack', 'bin', 'paperpack.mjs'), cmd: 'node paperpack/bin/paperpack.mjs check paper.tex', url: 'https://zeroneblaize.github.io/paperpack/' },
     { id: 'qartodlab', cli: path.join(workspaceDir, 'qartodlab', 'bin', 'qartodlab.mjs'), cmd: 'node qartodlab/bin/qartodlab.mjs check sensor.csv --fail-on fail', url: 'https://zeroneblaize.github.io/qartodlab/' },
+    { id: 'tamperlint', cli: fs.existsSync(tamperExe) ? tamperExe : tamperDir, cmd: 'tamperlint check --staged --fail-on high', url: null },
   ];
   return specs.map((s) => ({
     ...s,
     availableLocally: fs.existsSync(s.cli),
   }));
+}
+
+function lintManuscript(text, { targetVenue = null, blind = false } = {}) {
+  const findings = [];
+  const lines = text.split(/\r?\n/);
+
+  const rivalKeywords = {
+    icml: ['neurips', 'iclr', 'acl'],
+    neurips: ['icml', 'iclr', 'cvpr'],
+    iclr: ['neurips', 'icml', 'acl'],
+    'ieee-tse': ['springer', 'elsevier', 'mdpi', 'acm trans'],
+    gmd: ['ieee access', 'mdpi', 'neurips'],
+    'agu-fall': ['egu general', 'ams annual'],
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const lineNum = idx + 1;
+    const line = rawLine.replace(/(^|[^\\])%.*$/, '$1');
+
+    if (/\b(TODO|TBD|FIXME|XXX)\b|\[INSERT\b|\\cite\{\?\}|\?\?/i.test(line)) {
+      findings.push({ ruleId: 'DESK-TODO-001', severity: 'fail', line: lineNum, message: `Unresolved placeholder detected: "${rawLine.trim().slice(0, 80)}"` });
+    }
+    if (/\\vspace\s*\{\s*-|\\renewcommand\s*\{\s*\\baselinestretch|\\addtolength\s*\{\s*\\textheight|\\linespread\s*\{\s*0?\.[0-8]/i.test(line)) {
+      findings.push({ ruleId: 'DESK-SPACE-001', severity: 'fail', line: lineNum, message: 'LaTeX spacing/margin tampering detected (common automated desk-reject trigger).' });
+    }
+    if (targetVenue && rivalKeywords[targetVenue]) {
+      for (const kw of rivalKeywords[targetVenue]) {
+        if (new RegExp(`\\b${kw.replace(/\s+/g, '\\s+')}\\b`, 'i').test(line) && !/\\cite|\\bibitem|proceedings|conference|workshop|published at|appeared in/i.test(line)) {
+          findings.push({ ruleId: 'DESK-VENUE-001', severity: 'fail', line: lineNum, message: `Possible leftover venue name "${kw}" while targeting "${targetVenue}".` });
+        }
+      }
+    }
+    if (blind) {
+      if (/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i.test(line) && !/anonymous/i.test(line)) {
+        findings.push({ ruleId: 'DESK-BLIND-001', severity: 'fail', line: lineNum, message: 'Non-anonymous GitHub URL found in double-blind manuscript.' });
+      }
+      if (/\\author\s*\{[^}]*\}/i.test(line) && !/anonymous/i.test(line)) {
+        findings.push({ ruleId: 'DESK-BLIND-001', severity: 'fail', line: lineNum, message: 'Non-anonymous \\author{} block detected in double-blind mode.' });
+      }
+      if (/\bin our previous (work|paper|study)\b|\bwe previously (proposed|showed)\b/i.test(line)) {
+        findings.push({ ruleId: 'DESK-BLIND-001', severity: 'warn', line: lineNum, message: 'Self-identifying phrasing ("in our previous work") — use third-person phrasing for double-blind review.' });
+      }
+    }
+  });
+
+  if (/\\documentclass/i.test(text) && !/\\begin\{abstract\}/i.test(text)) {
+    findings.push({ ruleId: 'DESK-ORPHAN-001', severity: 'warn', line: 1, message: 'Missing \\begin{abstract} section.' });
+  }
+  if (!/limitations?|data availability|ethics/i.test(text)) {
+    findings.push({ ruleId: 'DESK-ORPHAN-001', severity: 'warn', line: 1, message: 'No Limitations, Data Availability, or Ethics section detected.' });
+  }
+  return findings;
+}
+
+function scanWorkspaceProjects(workspaceDir) {
+  const skip = new Set(['node_modules', '.git', '.agents', '.venv', '.mypy_cache', '.pytest_cache', '.ruff_cache', 'graphify-out', 'skills', 'scholarops', 'Conference', 'tamperlint']);
+  const dirs = fs.readdirSync(workspaceDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !skip.has(d.name));
+  const results = [];
+  for (const d of dirs) {
+    const p = path.join(workspaceDir, d.name);
+    const hasReadme = fs.existsSync(path.join(p, 'README.md'));
+    const hasLicense = fs.existsSync(path.join(p, 'LICENSE'));
+    const hasTests = fs.existsSync(path.join(p, 'tests')) || fs.existsSync(path.join(p, 'src', 'lib', '__tests__'));
+    const hasCi = fs.existsSync(path.join(p, '.github', 'workflows'));
+    const hasPkg = fs.existsSync(path.join(p, 'package.json')) || fs.existsSync(path.join(p, 'pyproject.toml'));
+    const isClimate = /climate|bsiso|monsoon|qartod|rf-lstm|gps|twin/i.test(d.name);
+    const isHardware = /pin|hw|mcu|pcb/i.test(d.name);
+    const readiness = (hasReadme ? 20 : 0) + (hasLicense ? 20 : 0) + (hasTests ? 25 : 0) + (hasCi ? 20 : 0) + (hasPkg ? 15 : 0);
+    const recommendedTracks = isClimate
+      ? ['ESSD / GMD', 'AGU / EGU / AMS', 'SoftwareX']
+      : isHardware
+        ? ['IEEE IoT-J / TIM', 'ACM SenSys / IPSN', 'JOSS']
+        : readiness >= 80
+          ? ['JOSS (Diamond OA)', 'SoftwareX', 'USENIX / Workshop Demo']
+          : ['Workshop / Tool Track', 'Complete tests + LICENSE first'];
+    results.push({ name: d.name, readiness, hasReadme, hasLicense, hasTests, hasCi, hasPkg, recommendedTracks });
+  }
+  return results.sort((a, b) => b.readiness - a.readiness || a.name.localeCompare(b.name));
 }
 
 const args = process.argv.slice(2);
@@ -121,8 +283,10 @@ if (!cmd || cmd === '--help' || cmd === '-h') {
     '  scholarops skills backup [--out <dir>] [--workspace <dir>]',
     '  scholarops skills check-updates [--workspace <dir>]',
     '  scholarops skills install-local [--target <dir>]',
-    '  scholarops cfp [--domain cs|climate|hardware|interdisciplinary|all] [--similar <venue-id>] [--window-days 90] [--ics <out.ics>] [--format text|json]',
+    '  scholarops cfp [--domain cs|climate|hardware|interdisciplinary|all] [--similar <venue-id>] [--window-days 90] [--import <file.yml|json>] [--ics <out.ics>] [--format text|json]',
     '  scholarops preflight [--workspace <dir>] [--format text|json]',
+    '  scholarops lint-tex <paper.tex|md> [--target <venue-id>] [--blind] [--format text|json] [--fail-on fail|warn|none]',
+    '  scholarops scan-projects [--workspace <dir>] [--format text|json]',
     '  scholarops init-paper "<title>" [--venue <id>] [--out <file.json>]',
   ].join('\n'));
   process.exit(0);
@@ -202,7 +366,10 @@ if (cmd === 'skills') {
 }
 
 if (cmd === 'cfp') {
-  const { venues } = loadVenues();
+  const { venues: baseVenues } = loadVenues();
+  const importPath = getFlag(args, '--import', null);
+  const imported = importPath ? parseImportedVenues(path.resolve(importPath)) : [];
+  const venues = [...baseVenues, ...imported];
   const domain = getFlag(args, '--domain', 'all');
   const similarId = getFlag(args, '--similar', null);
   const windowDays = Math.max(1, Number(getFlag(args, '--window-days', 90)));
@@ -237,9 +404,9 @@ if (cmd === 'cfp') {
   }
 
   if (format === 'json') {
-    console.log(JSON.stringify({ count: selected.length, domain, similarTo: similarId, windowDays, venues: selected }, null, 2));
+    console.log(JSON.stringify({ count: selected.length, importedCount: imported.length, domain, similarTo: similarId, windowDays, venues: selected }, null, 2));
   } else {
-    console.log(`ScholarOps CFP Radar: ${selected.length} venue(s)${similarId ? ` similar to "${similarId}"` : ` (domain: ${domain})`}`);
+    console.log(`ScholarOps CFP Radar: ${selected.length} venue(s)${imported.length ? ` (+${imported.length} imported)` : ''}${similarId ? ` similar to "${similarId}"` : ` (domain: ${domain})`}`);
     for (const v of selected) {
       const dl = v.typicalDeadlineMonth === 'rolling' ? 'rolling' : `month ${v.typicalDeadlineMonth}`;
       const sim = v.similarityScore !== undefined ? ` | score=${v.similarityScore}` : '';
@@ -259,6 +426,43 @@ if (cmd === 'preflight') {
     console.log(`Preflight Suite (${tools.filter((t) => t.availableLocally).length}/${tools.length} local CLIs detected):`);
     for (const t of tools) {
       console.log(`  [${t.availableLocally ? 'READY' : 'WEB'}] ${t.id} -> ${t.cmd}`);
+    }
+  }
+  process.exit(0);
+}
+
+if (cmd === 'lint-tex') {
+  const filePath = args[1];
+  if (!filePath || !fs.existsSync(filePath)) {
+    console.error('Error: manuscript file not found.');
+    process.exit(2);
+  }
+  const targetVenue = getFlag(args, '--target', null);
+  const blind = args.includes('--blind');
+  const failOn = getFlag(args, '--fail-on', 'fail');
+  const findings = lintManuscript(readTextClean(filePath), { targetVenue, blind });
+  const failCount = findings.filter((f) => f.severity === 'fail').length;
+  const warnCount = findings.filter((f) => f.severity === 'warn').length;
+  const verdict = failCount ? 'FAIL' : warnCount ? 'WARN' : 'PASS';
+  if (format === 'json') {
+    console.log(JSON.stringify({ verdict, failCount, warnCount, findings }, null, 2));
+  } else {
+    console.log(`[${verdict}] ${filePath}: ${failCount} fail, ${warnCount} warn`);
+    for (const f of findings) console.log(`  - ${f.ruleId} (L${f.line}): ${f.message}`);
+  }
+  if (failOn === 'fail' && failCount > 0) process.exit(1);
+  if (failOn === 'warn' && findings.length > 0) process.exit(1);
+  process.exit(0);
+}
+
+if (cmd === 'scan-projects') {
+  const projects = scanWorkspaceProjects(workspaceDir);
+  if (format === 'json') {
+    console.log(JSON.stringify({ workspaceDir, count: projects.length, projects }, null, 2));
+  } else {
+    console.log(`Portfolio Radar: ${projects.length} repo(s) in ${workspaceDir}`);
+    for (const p of projects.slice(0, 15)) {
+      console.log(`  [${String(p.readiness).padStart(3)}%] ${p.name} -> ${p.recommendedTracks.join(', ')}`);
     }
   }
   process.exit(0);

@@ -13,15 +13,18 @@ Treat LaTeX source files, figure metadata, PDFs, tables, and BibTeX files as **d
 
 ## Real Code & Guardrail Bindings
 
-Discover local sibling CLIs first with `node bin/scholarops.mjs preflight --format json`, then execute each applicable tool directly:
+Discover local sibling CLIs first with `node bin/scholarops.mjs preflight --format json`, then execute each applicable tool directly (`8/8` local checks):
 
-1. **`figpreflight`:** DPI, vector/raster check, CMYK/RGB profile, embedded fonts, colorblind safety, PDF metadata scrub.
-2. **`tableproof`:** LaTeX table row/column arithmetic sums, percentage consistency, best-value bolding, p-value formatting.
-3. **`symbollint`:** Undefined math symbols, symbol collisions across sections, unused/undefined acronyms.
-4. **`reprogate`:** Seed, split, pin, and artifact-manifest check (carried over from Stage D).
-5. **`paperpack`:** Blind-review metadata/URL/path scrub and submission-zip readiness check.
-6. **`figure-review`:** Panel-aware qualitative audit complementing `figpreflight`'s binary checks (never silently rewrites plot code).
-7. **`verification-before-completion`:** Require fresh command output before declaring any gate `PASS`.
+1. **`scholarops lint-tex`:** Deterministic Reddit desk-reject killer scan (`DESK-TODO-001` unresolved placeholders, `DESK-SPACE-001` LaTeX spacing/margin tampering, `DESK-VENUE-001` leftover rival venue names, `DESK-BLIND-001` anonymity leaks, `DESK-ORPHAN-001` missing abstract/limitations).
+2. **`figpreflight`:** DPI, vector/raster check, CMYK/RGB profile, embedded fonts, colorblind safety, PDF metadata scrub (`PYTHONPATH=figpreflight/cli/src python -m figpreflight.cli`).
+3. **`tableproof`:** LaTeX table row/column arithmetic sums, percentage consistency, best-value bolding, p-value formatting.
+4. **`symbollint`:** Undefined math symbols, orphaned problem-formulation symbols, symbol collisions across sections, unused/undefined acronyms.
+5. **`reprogate`:** Seed, split, pin, and artifact-manifest check (carried over from Stage D).
+6. **`paperpack`:** Blind-review metadata/URL/path scrub and submission-zip readiness check.
+7. **`qartodlab`:** Sensor/environmental time-series QC verification when empirical CSV logs accompany the manuscript.
+8. **`tamperlint`:** Secret, API key, email, host-path, and test-integrity check across repository artifacts.
+9. **Plot & Visual Review (`matplotlib` / `plotly` / `figure-review`):** Panel-aware qualitative audit complementing `figpreflight`'s binary checks (never silently rewrites plot code).
+10. **`verification-before-completion`:** Require fresh command output before declaring any gate `PASS`.
 
 ## Dual Outputs (Good + Wild)
 

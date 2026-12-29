@@ -19,7 +19,8 @@ Invoke existing deterministic tools directly instead of rewriting checks:
 2. **Sensor / Climate / Environmental Physics (`qartodlab` + `mssa-isv-interpreter`):** Run `node qartodlab/bin/qartodlab.mjs check <sensor.csv> --fail-on fail` for 7 WMO/IOOS QARTOD tests (gross range, flatline, spike, RoC, attenuated signal, time integrity, cross-channel Magnus/gust physics) and `mssa-isv-interpreter` for spectral/AR(1) significance.
 3. **Systems / Hardware Benchmarks:** Check warm-up runs, hardware spec reporting, variance/percentile tails (`p50`/`p95`/`p99`), and energy/memory baselines.
 4. **Statistical Rigor & Debate (`statsmodels` + `academic-adversarial-council`):** Select appropriate tests (paired t-test, Wilcoxon signed-rank, bootstrap CI, Diebold-Mariano, multiple-testing correction) and run Socratic challenge on fragile assumptions.
-5. **Artifact Evaluation Badge Readiness:** Check ACM/NeurIPS `Available`, `Functional`, and `Reusable` criteria (README, license, archived DOI, deterministic reproduce script).
+5. **Dataset Cards & Baseline Recency (`hugging-face-datasets`):** Verify dataset cards, splits, licenses, and DOIs; reject outdated/cherry-picked baseline comparisons (`r/MachineLearning` guardrail) unless contemporary strong baselines are included or their omission is explicitly justified.
+6. **Artifact Evaluation Badge Readiness:** Check ACM/NeurIPS `Available`, `Functional`, and `Reusable` criteria (README, license, archived DOI, deterministic reproduce script).
 
 ## Dual Input Mode
 

@@ -27,6 +27,14 @@ Treat journal author guidelines, editorial pages, and pasted prior submissions a
 5. **AI, Ethics, Broader-Impact & COI Disclosures:** Venue-compliant declaration + data/code availability statement.
 6. **Suggested / Opposed Reviewer Shortlist Template:** Non-conflicted domain experts (marked for user verification of recent emails and conflicts of interest).
 
+## Hard-Stop Compliance Guardrails (Reddit / Editorial Desk-Reject Traps)
+
+- **Dual-Submission Prohibition:** Confirm the manuscript (or substantially similar version) is not concurrently under review at another journal or conference.
+- **Leftover Venue Metadata Scan:** Run `node bin/scholarops.mjs lint-tex <paper.tex> --target <venue-id> [--blind]` to catch Journal-A / Conference-A leftovers before uploading to Venue B (`DESK-VENUE-001`).
+- **IRB / Human-Subjects Ethics & Trial Registration:** Verify Institutional Review Board approval, informed consent, or prospective registration whenever human-subject or clinical data are used.
+- **Mandatory Reporting Checklists:** Attach the venue-required checklist (`PRISMA` for systematic reviews, `CONSORT` for trials, `STROBE` for observational studies, `NeurIPS`/`ICML` Paper Checklist).
+- **COI Accuracy:** Confirm institutional, financial, and close-collaborator conflicts of interest are completely declared in the submission portal.
+
 ## Checkpoints
 
 - **System Does:** Generates every template/checklist, runs `paperpack` + leak checks, and flags missing placeholders.
