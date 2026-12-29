@@ -1,8 +1,8 @@
-# ScholarOps
+# ScholarOps (v1.1.0)
 
 ![ScholarOps Social Banner](./public/og-image.png)
 
-> **100% Zero-AI, offline-first A-to-Z research, journal & conference workflow hub combining 7 original modular ScholarOps skills, a 46-entry attributed registry (no third-party skill redistribution), CFP & 30–90 day fallback radar, LaTeX desk-reject linter, CRediT/submission builder, `#BetterPoster` & booth scorer, and unified Node CLI.**
+> **100% Zero-AI, offline-first A-to-Z research, journal & conference workflow hub combining 7 original modular ScholarOps skills, a 46-entry attributed registry (no third-party skill redistribution), CFP & 30–90 day fallback radar, predatory/APC screener, 12-rule LaTeX/arXiv desk-reject linter, rebuttal defensive-tone checker, editorial letter builder, CRediT/Green-OA matrix, camera-ready guardrail, travel-grant stack, `#BetterPoster` & booth scorer, and unified Node CLI.**
 
 - **Live Hub App (PWA):** https://zeroneblaize.github.io/scholarops/
 - **Privacy:** Runs 100% locally in your browser or Node runtime. Unpublished manuscripts never leave your machine.
@@ -35,9 +35,14 @@ node bin/scholarops.mjs skills install-local
 node bin/scholarops.mjs cfp --similar neurips --window-days 90 --ics cfp.ics
 node bin/scholarops.mjs cfp --import ccf-deadlines.yml
 
-# Deterministic desk-reject lint & unified gate scorecard
+# Deterministic desk-reject lint (12 rules) & unified gate scorecard (includes arxiv-check)
 node bin/scholarops.mjs lint-tex paper.tex --target icml --blind
 node bin/scholarops.mjs gate ./paper-dir --target icml --blind --out scorecard.md
+
+# Reddit-audited v1.1 guardrails
+node bin/scholarops.mjs vet-venue --days 7 --withdrawal-fee --fake-metric
+node bin/scholarops.mjs arxiv-check ./paper-dir --fail-on fail
+node bin/scholarops.mjs lint-rebuttal response.md --fail-on fail
 
 # Portfolio radar scanning sibling repos for publishability
 node bin/scholarops.mjs scan-projects

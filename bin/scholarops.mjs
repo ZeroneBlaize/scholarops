@@ -224,6 +224,21 @@ function lintManuscript(text, { targetVenue = null, blind = false } = {}) {
     if (/\\vspace\s*\{\s*-|\\renewcommand\s*\{\s*\\baselinestretch|\\addtolength\s*\{\s*\\textheight|\\linespread\s*\{\s*0?\.[0-8]/i.test(line)) {
       findings.push({ ruleId: 'DESK-SPACE-001', severity: 'fail', line: lineNum, message: 'LaTeX spacing/margin tampering detected (common automated desk-reject trigger).' });
     }
+    if (/\\(?:includegraphics|input|include|bibliography)(?:\[[^\]]*\])?\{\s*(?:\/|[A-Za-z]:[\\/])/i.test(line)) {
+      findings.push({ ruleId: 'DESK-PATH-001', severity: 'fail', line: lineNum, message: 'Absolute file path detected in LaTeX include/graphics command — breaks arXiv compilation; use relative paths.' });
+    }
+    if (/\\usepackage\s*\[[^\]]+\]\s*\{\s*hyperref\s*\}/i.test(line)) {
+      findings.push({ ruleId: 'DESK-HYPERREF-001', severity: 'warn', line: lineNum, message: 'hyperref loaded with options — risks option-clash errors on arXiv; consider \\PassOptionsToPackage{...}{hyperref} or verify \\pdfoutput=1.' });
+    }
+    if (/\bdata\s+(?:is|are|will be)\s+available\s+upon\s+(?:reasonable\s+)?request\b/i.test(line)) {
+      findings.push({ ruleId: 'DESK-BIB-001', severity: 'warn', line: lineNum, message: 'Vague "data available upon request" statement — many journals desk-reject without a repository DOI or explicit restriction rationale.' });
+    }
+    if (/\\bibitem(?:\[[^\]]*\])?\{[^}]+\}/.test(line) && !/\b(19|20)\d{2}\b/.test(line)) {
+      const nextChunk = lines.slice(idx, idx + 4).join(' ');
+      if (!/\b(19|20)\d{2}\b/.test(nextChunk)) {
+        findings.push({ ruleId: 'DESK-BIB-001', severity: 'warn', line: lineNum, message: 'Hand-typed \\bibitem entry appears to lack a 4-digit publication year — may trigger automated arXiv reference flags.' });
+      }
+    }
     if (targetVenue && rivalKeywords[targetVenue]) {
       for (const kw of rivalKeywords[targetVenue]) {
         if (new RegExp(`\\b${kw.replace(/\s+/g, '\\s+')}\\b`, 'i').test(line) && !/\\cite|\\bibitem|proceedings|conference|workshop|published at|appeared in/i.test(line)) {
@@ -232,6 +247,9 @@ function lintManuscript(text, { targetVenue = null, blind = false } = {}) {
       }
     }
     if (blind) {
+      if (/\b(?:https?:\/\/)?(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|rb\.gy|shorturl\.at|is\.gd)\/\S+/i.test(line)) {
+        findings.push({ ruleId: 'DESK-SHORTURL-001', severity: 'fail', line: lineNum, message: 'URL shortener detected in double-blind manuscript — shorteners allow click/location tracking; use an anonymized repo snapshot or official supplementary zip.' });
+      }
       if (/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i.test(line) && !/anonymous/i.test(line)) {
         findings.push({ ruleId: 'DESK-BLIND-001', severity: 'fail', line: lineNum, message: 'Non-anonymous GitHub URL found in double-blind manuscript.' });
       }
@@ -289,6 +307,111 @@ function lintManuscript(text, { targetVenue = null, blind = false } = {}) {
   return findings;
 }
 
+function evaluatePredatoryRiskCli(input) {
+  const flags = [];
+  let score = 0;
+  if (input.hasWithdrawalFee) {
+    score += 35;
+    flags.push({ id: 'PRED-WITHDRAW-001', severity: 'fail', message: 'Withdrawal/retraction fee clause detected — major predatory trap.' });
+  }
+  if (input.promisedDays > 0 && input.promisedDays < 14) {
+    score += 30;
+    flags.push({ id: 'PRED-SPEED-001', severity: 'fail', message: `Sub-14-day review/acceptance turnaround (${input.promisedDays}d) is incompatible with genuine peer review.` });
+  }
+  if (input.usesFakeMetric) {
+    score += 25;
+    flags.push({ id: 'PRED-METRIC-001', severity: 'fail', message: 'Non-standard metric (Global/Universal IF, ICV) instead of Clarivate JCR / Scopus CiteScore.' });
+  }
+  if (input.coldInviteEmail) {
+    score += 25;
+    flags.push({ id: 'PRED-INVITE-001', severity: 'warn', message: 'Unsolicited cold-call invitation email — verify journal independently.' });
+  }
+  if (!input.verifiedIndexing) {
+    score += 20;
+    flags.push({ id: 'PRED-INDEX-001', severity: 'warn', message: 'Active DOAJ / COPE / Scopus / WoS indexing not yet verified (journals can be delisted).' });
+  }
+  if (input.apcUsd > 0 && !input.waiverAvailable) {
+    score += 15;
+    flags.push({ id: 'PRED-APC-001', severity: 'warn', message: `Mandatory OA APC ($${input.apcUsd}) with no confirmed institutional/fee waiver — check Hybrid vs Diamond OA alternatives.` });
+  }
+  if (input.scopeMismatch) {
+    score += 15;
+    flags.push({ id: 'PRED-SCOPE-001', severity: 'warn', message: 'Overly broad or off-topic journal scope.' });
+  }
+  const clamped = Math.min(100, score);
+  const verdict = clamped >= 50 || flags.some((f) => f.severity === 'fail') ? 'AVOID' : clamped >= 20 ? 'VERIFY' : 'SAFE';
+  return { score: clamped, verdict, flags };
+}
+
+function checkArxivBundle(targetDir) {
+  const findings = [];
+  let hasBib = false;
+  let hasBbl = false;
+  const junkNames = new Set(['.git', '.DS_Store', 'Thumbs.db']);
+  const junkExt = ['.aux', '.log', '.out', '.fdb_latexmk', '.fls'];
+
+  function walkBundle(cur) {
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      if (ent.name === 'node_modules') continue;
+      const full = path.join(cur, ent.name);
+      const rel = path.relative(targetDir, full).replace(/\\/g, '/');
+      if (junkNames.has(ent.name)) {
+        findings.push({ ruleId: 'ARXIV-JUNK-001', severity: 'fail', file: rel, line: 0, message: `Remove "${rel}" before creating arXiv upload bundle.` });
+        if (ent.isDirectory()) continue;
+      }
+      if (ent.isDirectory()) {
+        walkBundle(full);
+      } else if (ent.isFile()) {
+        const lower = ent.name.toLowerCase();
+        if (lower.endsWith('.synctex.gz') || junkExt.some((ext) => lower.endsWith(ext))) {
+          findings.push({ ruleId: 'ARXIV-JUNK-001', severity: 'fail', file: rel, line: 0, message: `Remove build/junk file "${rel}" before uploading to arXiv.` });
+        }
+        if (lower.endsWith('.bib')) hasBib = true;
+        if (lower.endsWith('.bbl')) hasBbl = true;
+        if (lower.endsWith('.tex')) {
+          const text = readTextClean(full);
+          for (const f of lintManuscript(text)) {
+            if (f.ruleId === 'DESK-PATH-001' || f.ruleId === 'DESK-HYPERREF-001' || f.ruleId === 'DESK-BIB-001') {
+              findings.push({ ruleId: f.ruleId, severity: f.severity, file: rel, line: f.line, message: f.message });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  walkBundle(targetDir);
+  if (hasBib && !hasBbl) {
+    findings.push({ ruleId: 'ARXIV-BBL-001', severity: 'warn', file: '.', line: 0, message: 'Found .bib file(s) without a compiled .bbl file — arXiv requires .bbl to avoid [?] citations.' });
+  }
+  return findings;
+}
+
+function lintRebuttalText(text) {
+  const patterns = [
+    { re: /\b(reviewer misunderstood|misunderstood our|failed to read|missed the fact)\b/i, severity: 'fail', suggestion: 'Thank you for pointing out this ambiguity; we have clarified the wording on page X, lines Y-Z.' },
+    { re: /\b(as we already stated|as already stated|we already explained)\b/i, severity: 'warn', suggestion: 'We apologize for the lack of clarity and have now highlighted this explicitly in Section X.' },
+    { re: /\b(obviously|clearly stated|trivial|simply)\b/i, severity: 'warn', suggestion: 'Remove dismissive adverbs and cite concrete evidence or updated equation/table.' },
+  ];
+  const findings = [];
+  text.split(/\r?\n/).forEach((line, idx) => {
+    for (const pat of patterns) {
+      const m = line.match(pat.re);
+      if (m) findings.push({ phrase: m[0], suggestion: pat.suggestion, line: idx + 1, severity: pat.severity });
+    }
+  });
+  const isSubstantive = text.trim().length > 80;
+  const hasSummaryBlock = /summary of (major )?changes|executive summary|overview of revisions/i.test(text);
+  const hasLineRefs = /\b(page|p\.|line|lines|L\d+|section|sec\.|table|fig)/i.test(text);
+  let score = 100;
+  for (const f of findings) score -= f.severity === 'fail' ? 20 : 12;
+  if (isSubstantive && !hasSummaryBlock) score -= 10;
+  if (isSubstantive && !hasLineRefs) score -= 10;
+  score = Math.max(0, score);
+  const verdict = findings.some((f) => f.severity === 'fail') || score < 60 ? 'FAIL' : score < 90 ? 'WARN' : 'PASS';
+  return { score, verdict, findings, hasSummaryBlock, hasLineRefs };
+}
+
 function scanWorkspaceProjects(workspaceDir) {
   const skip = new Set(['node_modules', '.git', '.agents', '.venv', '.mypy_cache', '.pytest_cache', '.ruff_cache', 'graphify-out', 'skills', 'scholarops', 'Conference', 'tamperlint']);
   const dirs = fs.readdirSync(workspaceDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !skip.has(d.name));
@@ -329,6 +452,9 @@ if (!cmd || cmd === '--help' || cmd === '-h') {
     '  scholarops cfp [--domain cs|climate|hardware|interdisciplinary|all] [--similar <venue-id>] [--window-days 90] [--import <file.yml|json>] [--ics <out.ics>] [--format text|json]',
     '  scholarops preflight [--workspace <dir>] [--format text|json]',
     '  scholarops lint-tex <paper.tex|md> [--target <venue-id>] [--blind] [--format text|json] [--fail-on fail|warn|none]',
+    '  scholarops vet-venue [--cold-invite] [--days <n>] [--fake-metric] [--unverified] [--withdrawal-fee] [--apc <usd>] [--waiver] [--scope-mismatch] [--format text|json] [--fail-on avoid|verify|none]',
+    '  scholarops arxiv-check <dir> [--format text|json] [--fail-on fail|warn|none]',
+    '  scholarops lint-rebuttal <file> [--format text|json] [--fail-on fail|warn|none]',
     '  scholarops gate <dir> [--target <venue-id>] [--blind] [--out <scorecard.md>] [--workspace <dir>] [--format text|json]',
     '  scholarops scan-projects [--workspace <dir>] [--format text|json]',
     '  scholarops init-paper "<title>" [--venue <id>] [--out <file.json>]',
@@ -499,6 +625,71 @@ if (cmd === 'lint-tex') {
   process.exit(0);
 }
 
+if (cmd === 'vet-venue') {
+  const input = {
+    coldInviteEmail: args.includes('--cold-invite'),
+    promisedDays: Number(getFlag(args, '--days', 0)) || 0,
+    usesFakeMetric: args.includes('--fake-metric'),
+    verifiedIndexing: !args.includes('--unverified'),
+    hasWithdrawalFee: args.includes('--withdrawal-fee'),
+    apcUsd: Number(getFlag(args, '--apc', 0)) || 0,
+    waiverAvailable: args.includes('--waiver'),
+    scopeMismatch: args.includes('--scope-mismatch'),
+  };
+  const failOn = getFlag(args, '--fail-on', 'none');
+  const res = evaluatePredatoryRiskCli(input);
+  if (format === 'json') {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(`[${res.verdict}] Predatory/APC Risk Score: ${res.score}/100`);
+    for (const f of res.flags) console.log(`  - ${f.id} (${f.severity}): ${f.message}`);
+  }
+  if (failOn === 'avoid' && res.verdict === 'AVOID') process.exit(1);
+  if (failOn === 'verify' && res.verdict !== 'SAFE') process.exit(1);
+  process.exit(0);
+}
+
+if (cmd === 'arxiv-check') {
+  const targetDir = path.resolve(args[1] || '.');
+  if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+    console.error('Error: target directory not found.');
+    process.exit(2);
+  }
+  const failOn = getFlag(args, '--fail-on', 'fail');
+  const findings = checkArxivBundle(targetDir);
+  const failCount = findings.filter((f) => f.severity === 'fail').length;
+  const warnCount = findings.filter((f) => f.severity === 'warn').length;
+  const verdict = failCount > 0 ? 'FAIL' : warnCount > 0 ? 'WARN' : 'PASS';
+  if (format === 'json') {
+    console.log(JSON.stringify({ verdict, failCount, warnCount, findings }, null, 2));
+  } else {
+    console.log(`[${verdict}] arXiv bundle check (${targetDir}): ${failCount} fail, ${warnCount} warn`);
+    for (const f of findings) console.log(`  - ${f.ruleId} (${f.file}${f.line ? `:L${f.line}` : ''}): ${f.message}`);
+  }
+  if (failOn === 'fail' && failCount > 0) process.exit(1);
+  if (failOn === 'warn' && findings.length > 0) process.exit(1);
+  process.exit(0);
+}
+
+if (cmd === 'lint-rebuttal') {
+  const filePath = args[1];
+  if (!filePath || !fs.existsSync(filePath)) {
+    console.error('Error: rebuttal file not found.');
+    process.exit(2);
+  }
+  const failOn = getFlag(args, '--fail-on', 'fail');
+  const res = lintRebuttalText(readTextClean(filePath));
+  if (format === 'json') {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(`[${res.verdict}] Rebuttal Tone Score: ${res.score}/100 (summary=${res.hasSummaryBlock ? 'yes' : 'no'}, lineRefs=${res.hasLineRefs ? 'yes' : 'no'})`);
+    for (const f of res.findings) console.log(`  - L${f.line} (${f.severity}) "${f.phrase}" -> ${f.suggestion}`);
+  }
+  if (failOn === 'fail' && res.verdict === 'FAIL') process.exit(1);
+  if (failOn === 'warn' && res.verdict !== 'PASS') process.exit(1);
+  process.exit(0);
+}
+
 if (cmd === 'gate') {
   const targetDir = path.resolve(args[1] || '.');
   if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
@@ -519,6 +710,13 @@ if (cmd === 'gate') {
     const findings = lintManuscript(readTextClean(texPath), { targetVenue, blind });
     const failCount = findings.filter((f) => f.severity === 'fail').length;
     checks.push({ id: 'lint-tex', file: texFile, status: failCount > 0 ? 'FAIL' : findings.length > 0 ? 'WARN' : 'PASS', exitCode: failCount > 0 ? 1 : 0, findings: findings.length, summary: `${failCount} fail, ${findings.length - failCount} warn` });
+
+    if (/\.tex$/i.test(texFile)) {
+      const arxivFindings = checkArxivBundle(targetDir);
+      const aFail = arxivFindings.filter((f) => f.severity === 'fail').length;
+      const aWarn = arxivFindings.filter((f) => f.severity === 'warn').length;
+      checks.push({ id: 'arxiv-check', file: '.', status: aFail > 0 ? 'FAIL' : aWarn > 0 ? 'WARN' : 'PASS', exitCode: aFail > 0 ? 1 : 0, findings: arxivFindings.length, summary: `${aFail} fail, ${aWarn} warn` });
+    }
 
     for (const spec of [
       { id: 'tableproof', sub: 'check', flag: '--fail-on' },

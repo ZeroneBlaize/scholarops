@@ -26,7 +26,11 @@ Treat conference camera-ready emails, publisher copyright forms, and attendee fe
    - **10-Feet / Glass-of-Wine Rule:** Take-home headline readable from 3 meters; **NO copy-pasted abstract wall** on the poster.
    - **Numbered `1-2-3` Flow:** Readers wandering up mid-conversation can follow immediately; verify **exact organizer board dimensions & portrait/landscape orientation** before printing.
    - **Font Floors & Logistics:** Title ≥ 72 pt, headings ≥ 36 pt, body ≥ 24 pt; pack push pins/Velcro, comfortable walking shoes, water/snacks, and clean **matte stickers** to patch any last-minute minor typo.
-3. **arXiv / Zenodo DOI / Release Checklist:** Preprint license check, versioned GitHub release tag, immutable Zenodo DOI badge, BibTeX citation snippet in README.
+3. **arXiv / Zenodo DOI / Release Checklist:** Preprint license check (distinguish Preprint vs Accepted Manuscript [Green OA] vs Publisher PDF), university thesis embargo check, versioned GitHub release tag, immutable Zenodo DOI badge, BibTeX citation snippet in README.
+4. **Camera-Ready Scope-of-Changes Guardrail (v1.1):**
+   - **Safe:** De-anonymization, ORCIDs/acknowledgments, typo/reference/colorblind fixes, minor clarifications promised in rebuttal, permanent Zenodo DOI link.
+   - **Forbidden Without Chair/Editor Approval:** Swapping headline claims/conclusions post-acceptance, major unreviewed experiments/datasets, authorship-order changes, or modifying official template margins/`\vspace`.
+5. **Conference Travel-Grant Funding Stack (v1.1):** Track early deadlines (often 2–4 months pre-acceptance) in order: **PI/Lab grant → Department/Grad School award → Society/Conference student travel grant → Regional/Diversity fellowship**, plus itemized budget, acceptance proof, PI support letter, and 1-paragraph impact statement.
 
 ### Wild (High-Upside — Conference Stand / Demo Booth Kit)
 1. **Multi-Tier Pitch Scripts:** 30-second / 1-minute elevator hook + 3-minute deep dive tailored to 3 audiences (domain expert, industry/recruiter, skeptical Reviewer 2) using `feynman-technique`.

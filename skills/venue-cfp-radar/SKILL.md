@@ -28,4 +28,12 @@ Treat pasted CFP pages, call-for-papers emails, journal scope text, and scraped 
 | --- | --- | --- |
 | 1. Filter | Run `scholarops cfp --domain ...` against your topic tags | Confirm target domain(s), APC budget (`free` vs `oa-apc`), and blind policy |
 | 2. Similar & Fallback | Run `scholarops cfp --similar <id> --window-days 90` to rank sibling & fallback venues | Lock 1 primary venue + 2–3 fallback venues in order |
-| 3. Export | Emit RFC-5545 `.ics` calendar file via `--ics` and verify live AoE dates online | Confirm exact official CFP dates before adding to calendar |
+| 3. Vet Venue | Run `scholarops vet-venue` to screen predatory, fake-metric, APC, and withdrawal-fee traps | Verify active DOAJ/COPE/Scopus/Clarivate listing independently |
+| 4. Export | Emit RFC-5545 `.ics` calendar file via `--ics` and verify live AoE dates online | Confirm exact official CFP dates before adding to calendar |
+
+## Predatory, APC & Transfer-Desk Guardrails (v1.1)
+
+- Run `node bin/scholarops.mjs vet-venue [--cold-invite] [--days <n>] [--fake-metric] [--unverified] [--withdrawal-fee] [--apc <usd>] [--waiver] [--scope-mismatch]` to compute a deterministic `SAFE / VERIFY / AVOID` risk score.
+- **Red-Flag Hard Stops:** withdrawal/retraction fees, sub-14-day acceptance guarantees, unsolicited cold-call invitations, fake metrics (Global/Universal IF, ICV instead of Clarivate JCR / Scopus CiteScore), and mandatory OA APCs confused with hybrid/Diamond OA.
+- **Independent Verification:** Always confirm active indexing directly on DOAJ, COPE, Scopus, and Clarivate JCR (journals can be delisted); check Sherpa Romeo / Open Policy Finder for Green-OA rules.
+- **Transfer-Desk Rule:** A sister-journal transfer offer after desk reject is **not** a binding active submission until you click accept. You are free to submit elsewhere first.

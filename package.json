@@ -1,6 +1,6 @@
 {
   "name": "scholarops",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "100% Zero-AI A-to-Z research, journal & conference workflow hub: 7 original modular ScholarOps skills, 46-entry attributed registry, CFP & fallback radar, desk-reject linter, CRediT/submission kit, #BetterPoster scorer & CLI.",

@@ -20,6 +20,7 @@ const AI_TELLS = [
 ];
 
 export const FLAWED_TEX = `\\documentclass{article}
+\\usepackage[colorlinks=true]{hyperref}
 \\author{Alex Researcher, State University}
 \\begin{document}
 \\begin{abstract}
@@ -27,7 +28,7 @@ We delve into a tapestry of methods to evaluate monsoon wind anomalies. Our subm
 \\end{abstract}
 \\vspace{-8pt}
 \\section{Results}
-As we showed in our previous work, Fig.~\\ref{fig:missing} improves accuracy. Source code is at https://github.com/example/private-lab-repo.
+As we showed in our previous work, Fig.~\\ref{fig:missing} improves accuracy. Source code is at https://github.com/example/private-lab-repo and mirror at https://tinyurl.com/anon-demo. Data are available upon request.
 \\begin{figure}
 \\caption{Unreferenced plot}
 \\label{fig:unused}
@@ -78,6 +79,41 @@ export function lintManuscriptText(
         message: 'LaTeX spacing/margin tampering detected (common automated desk-reject trigger).',
       });
     }
+    if (/\\(?:includegraphics|input|include|bibliography)(?:\[[^\]]*\])?\{\s*(?:\/|[A-Za-z]:[\\/])/i.test(line)) {
+      findings.push({
+        ruleId: 'DESK-PATH-001',
+        severity: 'fail',
+        line: lineNum,
+        message: 'Absolute file path detected in LaTeX include/graphics command — breaks arXiv compilation; use relative paths.',
+      });
+    }
+    if (/\\usepackage\s*\[[^\]]+\]\s*\{\s*hyperref\s*\}/i.test(line)) {
+      findings.push({
+        ruleId: 'DESK-HYPERREF-001',
+        severity: 'warn',
+        line: lineNum,
+        message: 'hyperref loaded with options — risks option-clash errors on arXiv; consider \\PassOptionsToPackage{...}{hyperref} or verify \\pdfoutput=1.',
+      });
+    }
+    if (/\bdata\s+(?:is|are|will be)\s+available\s+upon\s+(?:reasonable\s+)?request\b/i.test(line)) {
+      findings.push({
+        ruleId: 'DESK-BIB-001',
+        severity: 'warn',
+        line: lineNum,
+        message: 'Vague "data available upon request" statement — many journals desk-reject without a repository DOI or explicit restriction rationale.',
+      });
+    }
+    if (/\\bibitem(?:\[[^\]]*\])?\{[^}]+\}/.test(line) && !/\b(19|20)\d{2}\b/.test(line)) {
+      const nextChunk = lines.slice(idx, idx + 4).join(' ');
+      if (!/\b(19|20)\d{2}\b/.test(nextChunk)) {
+        findings.push({
+          ruleId: 'DESK-BIB-001',
+          severity: 'warn',
+          line: lineNum,
+          message: 'Hand-typed \\bibitem entry appears to lack a 4-digit publication year — may trigger automated arXiv reference flags.',
+        });
+      }
+    }
     if (targetVenue && RIVAL_KEYWORDS[targetVenue]) {
       for (const kw of RIVAL_KEYWORDS[targetVenue]) {
         const re = new RegExp(`\\b${kw.replace(/\s+/g, '\\s+')}\\b`, 'i');
@@ -92,6 +128,14 @@ export function lintManuscriptText(
       }
     }
     if (blind) {
+      if (/\b(?:https?:\/\/)?(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|rb\.gy|shorturl\.at|is\.gd)\/\S+/i.test(line)) {
+        findings.push({
+          ruleId: 'DESK-SHORTURL-001',
+          severity: 'fail',
+          line: lineNum,
+          message: 'URL shortener detected in double-blind manuscript — shorteners allow click/location tracking; use an anonymized repo snapshot or official supplementary zip.',
+        });
+      }
       if (/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i.test(line) && !/anonymous/i.test(line)) {
         findings.push({
           ruleId: 'DESK-BLIND-001',

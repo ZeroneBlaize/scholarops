@@ -34,6 +34,10 @@ Treat journal author guidelines, editorial pages, and pasted prior submissions a
 - **IRB / Human-Subjects Ethics & Trial Registration:** Verify Institutional Review Board approval, informed consent, or prospective registration whenever human-subject or clinical data are used.
 - **Mandatory Reporting Checklists:** Attach the venue-required checklist (`PRISMA` for systematic reviews, `CONSORT` for trials, `STROBE` for observational studies, `NeurIPS`/`ICML` Paper Checklist).
 - **COI Accuracy:** Confirm institutional, financial, and close-collaborator conflicts of interest are completely declared in the submission portal.
+- **Early Authorship Agreement & ORCID Lock:** Record co-first order, CRediT roles, verified ORCID iDs, and IRB approval numbers before drafting begins.
+- **Double-Blind URL-Shortener Ban (`DESK-SHORTURL-001`):** Never use tracking URL shorteners (`bit.ly`, `tinyurl.com`, `t.co`, `goo.gl`) in double-blind review; use anonymous snapshots or official supplementary zip uploads.
+- **Data Availability & Zenodo Archiving (`DESK-BIB-001`):** Avoid vague `"data available upon request"` statements and empty `"code coming soon"` repos; connect GitHub releases to a permanent **Zenodo DOI**.
+- **Preprint vs Accepted Manuscript (Green OA) vs Publisher PDF:** Check Sherpa Romeo / Open Policy Finder for embargo lengths and never upload a paywalled Version of Record (publisher PDF) publicly.
 
 ## Checkpoints
 

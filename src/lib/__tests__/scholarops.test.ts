@@ -3,6 +3,14 @@ import { buildIcsCalendar, parseImportedVenueFeed, rankSimilarVenues } from '../
 import { CLEAN_TEX, FLAWED_TEX, lintManuscriptText } from '../manuscriptLinter';
 import { SKILLS_REGISTRY, STARTER_VENUES } from '../registryData';
 import { evaluateBetterPoster, generateCoverLetter, generateCreditStatement, generateDisclosureBundle } from '../submissionKit';
+import {
+  SAMPLE_CLEAN_REBUTTAL,
+  SAMPLE_FLAWED_REBUTTAL,
+  evaluatePredatoryRisk,
+  evaluateTravelGrantStack,
+  generateEditorialLetter,
+  lintRebuttalTone,
+} from '../redditGuardrails';
 
 describe('ScholarOps Hub pure engines', () => {
   it('loads 46 attributed skills & tools and 28 starter venues from single-source JSON', () => {
@@ -136,5 +144,106 @@ describe('ScholarOps Hub pure engines', () => {
     const sim = rankSimilarVenues(STARTER_VENUES, 'agu-fall', 120);
     expect(sim.some((v) => v.id === 'egu-ga')).toBe(true);
     expect(sim.some((v) => v.id === 'jgr-atmospheres')).toBe(true);
+  });
+
+  it('scores predatory journal risk accurately (SAFE vs AVOID)', () => {
+    const safe = evaluatePredatoryRisk({
+      coldInviteEmail: false,
+      promisedDays: 60,
+      usesFakeMetric: false,
+      verifiedIndexing: true,
+      hasWithdrawalFee: false,
+      apcUsd: 0,
+      waiverAvailable: true,
+      scopeMismatch: false,
+    });
+    expect(safe.verdict).toBe('SAFE');
+    expect(safe.score).toBe(0);
+
+    const avoid = evaluatePredatoryRisk({
+      coldInviteEmail: true,
+      promisedDays: 5,
+      usesFakeMetric: true,
+      verifiedIndexing: false,
+      hasWithdrawalFee: true,
+      apcUsd: 1800,
+      waiverAvailable: false,
+      scopeMismatch: true,
+    });
+    expect(avoid.verdict).toBe('AVOID');
+    expect(avoid.flags.some((f) => f.id === 'PRED-WITHDRAW-001')).toBe(true);
+    expect(avoid.flags.some((f) => f.id === 'PRED-SPEED-001')).toBe(true);
+  });
+
+  it('lints rebuttal defensive tone and validates summary/line refs', () => {
+    const bad = lintRebuttalTone(SAMPLE_FLAWED_REBUTTAL);
+    expect(bad.verdict).toBe('FAIL');
+    expect(bad.findings.length).toBeGreaterThanOrEqual(2);
+    expect(bad.hasSummaryBlock).toBe(false);
+
+    const good = lintRebuttalTone(SAMPLE_CLEAN_REBUTTAL);
+    expect(good.verdict).toBe('PASS');
+    expect(good.score).toBe(100);
+    expect(good.hasSummaryBlock).toBe(true);
+    expect(good.hasLineRefs).toBe(true);
+  });
+
+  it('generates editorial letters including formal withdrawal golden rule', () => {
+    const w = generateEditorialLetter('formal-withdrawal', {
+      manuscriptId: 'MS-99',
+      title: 'Coastal Wind QC',
+      venueName: 'Example Journal',
+      monthsWaiting: 6,
+      correspondingAuthor: 'A. Author',
+    });
+    expect(w).toContain('GOLDEN RULE');
+    expect(w).toContain('MS-99');
+
+    const si = generateEditorialLetter('status-inquiry', {
+      manuscriptId: 'MS-100',
+      title: 'Coastal Wind QC',
+      venueName: 'Example Journal',
+      monthsWaiting: 4,
+      correspondingAuthor: 'A. Author',
+    });
+    expect(si).toContain('4 month(s)');
+  });
+
+  it('evaluates conference travel-grant funding stack readiness', () => {
+    const res = evaluateTravelGrantStack({
+      piLabGrant: true,
+      deptGradAward: true,
+      societyTravelGrant: true,
+      diversityFellowship: false,
+      hasItemizedBudget: true,
+      hasPiSupportLetter: true,
+      checkedEarlyDeadline: true,
+    });
+    expect(res.readyCount).toBe(6);
+    expect(res.verdict).toBe('PASS');
+  });
+
+  it('flags v1.1 arXiv, shortener, and data-availability lint rules while CLEAN_TEX stays 100/100', () => {
+    const sample = [
+      '\\documentclass{article}',
+      '\\usepackage[colorlinks=true]{hyperref}',
+      '\\begin{document}',
+      '\\begin{abstract}Short summary.\\end{abstract}',
+      '\\includegraphics{/abs/dir/fig1.pdf}',
+      'Mirror at https://tinyurl.com/abc123. Data are available upon request.',
+      '\\bibitem{x} Author, Title without year.',
+      '\\section{Limitations}Scope noted.',
+      '\\end{document}',
+    ].join('\n');
+    const rep = lintManuscriptText(sample, { blind: true });
+    const ids = rep.findings.map((f) => f.ruleId);
+    expect(ids).toContain('DESK-PATH-001');
+    expect(ids).toContain('DESK-HYPERREF-001');
+    expect(ids).toContain('DESK-SHORTURL-001');
+    expect(ids).toContain('DESK-BIB-001');
+
+    const clean = lintManuscriptText(CLEAN_TEX, { targetVenue: 'icml', blind: true });
+    expect(clean.verdict).toBe('PASS');
+    expect(clean.score).toBe(100);
   });
 });

@@ -97,3 +97,52 @@ export interface PortfolioRepoItem {
   hasCi: boolean;
   recommendedTracks: string[];
 }
+
+export interface PredatoryCheckInput {
+  coldInviteEmail: boolean;
+  promisedDays: number;
+  usesFakeMetric: boolean;
+  verifiedIndexing: boolean;
+  hasWithdrawalFee: boolean;
+  apcUsd: number;
+  waiverAvailable: boolean;
+  scopeMismatch: boolean;
+}
+
+export interface PredatoryCheckResult {
+  score: number;
+  verdict: 'SAFE' | 'VERIFY' | 'AVOID';
+  flags: { id: string; severity: 'fail' | 'warn'; message: string }[];
+  checklist: string[];
+}
+
+export interface RebuttalToneFinding {
+  phrase: string;
+  suggestion: string;
+  line: number;
+  severity: 'fail' | 'warn';
+}
+
+export interface RebuttalAuditResult {
+  score: number;
+  verdict: 'PASS' | 'WARN' | 'FAIL';
+  findings: RebuttalToneFinding[];
+  hasSummaryBlock: boolean;
+  hasLineRefs: boolean;
+}
+
+export type EditorialLetterKind =
+  | 'status-inquiry'
+  | 'soft-deadline'
+  | 'formal-withdrawal'
+  | 'transfer-decline';
+
+export interface TravelGrantState {
+  piLabGrant: boolean;
+  deptGradAward: boolean;
+  societyTravelGrant: boolean;
+  diversityFellowship: boolean;
+  hasItemizedBudget: boolean;
+  hasPiSupportLetter: boolean;
+  checkedEarlyDeadline: boolean;
+}

@@ -336,3 +336,78 @@ test('CLI gate runs unified scorecard end-to-end on a paper directory', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('CLI vet-venue scores safe vs predatory venues deterministically', () => {
+  const safe = JSON.parse(runCli(['vet-venue', '--days', '45', '--format', 'json']));
+  assert.equal(safe.verdict, 'SAFE');
+  assert.equal(safe.score, 0);
+
+  const avoid = JSON.parse(runCli(['vet-venue', '--cold-invite', '--days', '7', '--fake-metric', '--withdrawal-fee', '--apc', '1900', '--format', 'json']));
+  assert.equal(avoid.verdict, 'AVOID');
+  assert.ok(avoid.flags.some((f) => f.id === 'PRED-WITHDRAW-001'));
+  assert.ok(avoid.flags.some((f) => f.id === 'PRED-SPEED-001'));
+});
+
+test('CLI arxiv-check detects junk files, missing bbl, and absolute paths', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-arxiv-'));
+  fs.writeFileSync(path.join(tmp, 'paper.aux'), 'junk');
+  fs.writeFileSync(path.join(tmp, 'refs.bib'), '@article{a, year={2026}}');
+  fs.writeFileSync(path.join(tmp, 'main.tex'), [
+    '\\documentclass{article}',
+    '\\usepackage[colorlinks=true]{hyperref}',
+    '\\begin{document}',
+    '\\includegraphics{/abs/fig.pdf}',
+    '\\end{document}',
+  ].join('\n'));
+  try {
+    const out = runCli(['arxiv-check', tmp, '--format', 'json', '--fail-on', 'none']);
+    const parsed = JSON.parse(out);
+    const ids = parsed.findings.map((f) => f.ruleId);
+    assert.ok(ids.includes('ARXIV-JUNK-001'));
+    assert.ok(ids.includes('ARXIV-BBL-001'));
+    assert.ok(ids.includes('DESK-PATH-001'));
+    assert.ok(ids.includes('DESK-HYPERREF-001'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI lint-rebuttal catches defensive phrasing and passes diplomatic response', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-reb-'));
+  const badPath = path.join(tmp, 'bad.md');
+  const goodPath = path.join(tmp, 'good.md');
+  fs.writeFileSync(badPath, 'As we already stated, the reviewer misunderstood our method and it is obviously trivial.');
+  fs.writeFileSync(goodPath, 'Summary of Major Changes\nThank you for catching this. Revised Section 2 (page 3, lines 10-18) to clarify bounds.');
+  try {
+    const bad = JSON.parse(runCli(['lint-rebuttal', badPath, '--format', 'json', '--fail-on', 'none']));
+    assert.equal(bad.verdict, 'FAIL');
+    assert.ok(bad.findings.length >= 2);
+
+    const good = JSON.parse(runCli(['lint-rebuttal', goodPath, '--format', 'json', '--fail-on', 'fail']));
+    assert.equal(good.verdict, 'PASS');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('CLI lint-tex catches DESK-PATH-001 and DESK-SHORTURL-001', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scholarops-v11-'));
+  const texPath = path.join(tmp, 'draft.tex');
+  fs.writeFileSync(texPath, [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    '\\begin{abstract}Short summary.\\end{abstract}',
+    '\\includegraphics{/abs/plot.pdf}',
+    'Link: https://tinyurl.com/blind-demo',
+    '\\section{Limitations}Scope noted.',
+    '\\end{document}',
+  ].join('\n'));
+  try {
+    const res = JSON.parse(runCli(['lint-tex', texPath, '--blind', '--format', 'json', '--fail-on', 'none']));
+    const ids = res.findings.map((f) => f.ruleId);
+    assert.ok(ids.includes('DESK-PATH-001'));
+    assert.ok(ids.includes('DESK-SHORTURL-001'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

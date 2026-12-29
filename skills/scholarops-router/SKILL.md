@@ -15,15 +15,15 @@ Retrieved CFP pages, third-party manuscripts, pasted reviewer comments, and exte
 
 | Stage | Primary ScholarOps Skill / Action | Reused Installed Skills & Zero-AI Tools | Hard Gate / Checkpoint |
 | --- | --- | --- | --- |
-| **A. Venue & CFP Radar** | `venue-cfp-radar` (`scholarops cfp --import`) | `ccfddl/ccf-deadlines` & `ai-deadlines` YAML import + live AoE verification + `.ics` | User locks primary + 2–3 fallback venues |
+| **A. Venue & CFP Radar** | `venue-cfp-radar` (`scholarops cfp --import`, `vet-venue`) | `ccfddl/ccf-deadlines` & `ai-deadlines` YAML import + live AoE verification + predatory/APC screener + `.ics` | User locks primary + 2–3 fallback venues |
 | **B. Project → Paper Framing** | `project-to-paper-mapper` (`scholarops scan-projects`) | `brainstorming-research-ideas`, `creative-thinking-for-research`, `research-memory` | 2 orthodox + 1 wild track + "So What?" gap test |
 | **C. Lit Review & Vault** | Route directly by paper type | `papers-skill`, `hugging-face-papers`, `deep-research`, `sr-screener` (only surveys/PRISMA or explicit request), `deeppapernote`, `paper-glossary`, `organize-wiki` | Retraction & preprint-vs-published check; anchor papers |
 | **D. Experiment & Post-Hoc Audit** | `experiment-evidence-matrix` | `reprogate`, `qartodlab`, `mssa-isv-interpreter`, `statsmodels`, `hugging-face-datasets`, `academic-adversarial-council` | **Mandatory verdict:** `PASS` / `FIX-FIRST` / `DOCUMENT-LIMITATION` |
 | **E. Drafting, Citations & Tone** | Hand off directly (no duplicate writer) | `academic-pipeline`, `academic-paper`, `citation-management`, `verify-citations`, `latex-paper-conversion`, `humanizer` | Default LaTeX (`.tex` + `.bib`); zero AI-tell prose |
-| **F. Preflight Gate** | `preflight-gate-runner` (`scholarops preflight` + `lint-tex`) | `figpreflight`, `tableproof`, `symbollint`, `reprogate`, `paperpack`, `qartodlab`, `tamperlint`, `matplotlib`, `plotly`, `figure-review`, `verification-before-completion` | **Hard zero-AI CLI `PASS/FAIL` gate (`8/8`)** |
-| **G. Submission & Ethics** | `submission-ethics-kit` | `paperpack`, `academic-paper` (`disclosure`), `tamperlint`, `scholarops lint-tex --blind` | Dual-submission, IRB, COI, checklist & venue-leak scrub |
-| **H. Mock Review & Rebuttal** | Coordinate review + diff matrix | `academic-paper-reviewer` (5-seat panel + Devil's Advocate), `academic-paper` (`revision`/`rebuttal-audit`), `rebuttalgrid` | Push-back vs. concede approval; trigger Stage A fallback if rejected |
-| **I. Camera-Ready, Talk & Stand** | `conference-stand-and-poster-kit` | `presenting-conference-talks`, `academic-pptx`, `feynman-technique`, `figpreflight` | #BetterPoster audit, offline demo dry-run, DOI launch |
+| **F. Preflight Gate** | `preflight-gate-runner` (`scholarops preflight` + `lint-tex` + `arxiv-check`) | `figpreflight`, `tableproof`, `symbollint`, `reprogate`, `paperpack`, `qartodlab`, `tamperlint`, `matplotlib`, `plotly`, `figure-review`, `verification-before-completion` | **Hard zero-AI CLI `PASS/FAIL` gate (`8/8` + arXiv bundle)** |
+| **G. Submission & Ethics** | `submission-ethics-kit` | `paperpack`, `academic-paper` (`disclosure`), `tamperlint`, `scholarops lint-tex --blind` | Dual-submission, IRB, COI, Green-OA, Zenodo DOI & URL-shortener scrub |
+| **H. Mock Review & Rebuttal** | Coordinate review + diff matrix (`scholarops lint-rebuttal`) | `academic-paper-reviewer` (5-seat panel + Devil's Advocate), `academic-paper` (`revision`/`rebuttal-audit`), `rebuttalgrid`, editorial status-inquiry / withdrawal templates | Defensive-tone check + Golden Rule (written withdrawal confirmation before resubmitting) |
+| **I. Camera-Ready, Talk & Stand** | `conference-stand-and-poster-kit` | `presenting-conference-talks`, `academic-pptx`, `feynman-technique`, `figpreflight` | Camera-ready scope guardrail, #BetterPoster, travel-grant stack, offline demo, DOI launch |
 
 ## Routing Rules
 

@@ -1,4 +1,4 @@
-const CACHE = 'scholarops-v1.0.0';
+const CACHE = 'scholarops-v1.1.0';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])));
